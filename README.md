@@ -2,17 +2,27 @@
 
 Subberry is a Flutter app for Android and iOS phones. The welcome screen opens Customer Login or Business Login.
 
+## Repository layout
+
+| Folder | Contents |
+| --- | --- |
+| [mobile-app/](mobile-app/) | Flutter source, Android and iOS projects, assets, and app tests |
+| [firebase-backend/](firebase-backend/) | Cloud Functions in `functions/`, Firestore rules and indexes, Storage rules, and Firebase emulator configuration |
+
 ## Run the app
 
-The Android and iOS apps are configured for the Firebase project `my-first-flutter-app-26c8e`. Connect a phone or start a mobile emulator or simulator, then run these commands from this directory.
+The Android and iOS apps are configured for the Firebase project `my-first-flutter-app-26c8e`. Connect a phone or start a mobile emulator or simulator, then run these commands from the repository root.
 
 ```sh
+cd mobile-app
 flutter pub get
 flutter devices
 flutter run -d <device-id>
 ```
 
 iOS builds require macOS and Xcode. To build an Android debug APK, run `flutter build apk --debug`.
+
+Android release builds require the authorized keystore for this app. Create the git-ignored `mobile-app/android/key.properties` with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Use an absolute keystore path or a path relative to `mobile-app/android`. On Windows, use forward slashes in `storeFile`. For an existing Play listing, use its registered upload key. From `mobile-app`, run `flutter build appbundle --release` for Play or `flutter build apk --release` for a signed APK.
 
 ## Accounts and profile storage
 
@@ -28,17 +38,17 @@ The Firebase demo emulator supports test membership activation and bill estimate
 
 ### Customer membership checkout
 
-On Android and iOS, **Subscribe Now** opens Subberry’s checkout. UPI uses Razorpay’s managed checkout by default. Live cards use managed checkout as well, and net banking uses Custom Checkout. Membership purchases are one-time payments collected by Subberry’s Razorpay account. [Flutter Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/flutter-integration/standard/integration-steps/)
+On Android and iOS, **Join for ₹1** opens the same Custom Checkout used by **Pay Bill**. Customers can pay with a UPI app, a credit or debit card, or net banking. Membership purchases are one-time payments collected by Subberry's Razorpay account.
 
-Firebase derives the amount and plan from the approved business’s published membership. The same Razorpay order is reused on retries. The checkout record in `customerMembershipPayments/{checkoutId}` stores the customer, business, plan, payment status and provider references. Firebase verifies capture before recording the successful payment and activating the membership atomically. Test and live memberships use separate activation records.
+Firebase charges 100 paise for every published membership. The same Razorpay order is reused on retries. The checkout record in `customerMembershipPayments/{checkoutId}` stores the customer, business, plan, payment status and provider references. Firebase verifies capture before recording the successful payment and activating the membership atomically. Test and live memberships use separate activation records.
 
-**Pay Bill** uses the active paid membership discount rules. Firebase confirms the amount and prepares a UPI intent addressed to the approved business UPI ID. Payment status must be checked in the UPI app. Subberry records no receipt, visit, or savings for an unverified handoff. With USE_FIREBASE_EMULATORS=true, non-release builds can simulate a UPI payment for test memberships without moving money or recording success.
+**Pay Bill** uses the active paid membership discount rules and opens Subberry's Custom Checkout for UPI, credit or debit card, and net banking. Firebase creates the order on Subberry's Razorpay account and verifies capture before recording the receipt, visit, and savings. The customer can reopen an unfinished bill at the same amount to check its payment status. Older app versions need to update before they can pay a bill after the legacy direct UPI function is redeployed. With USE_FIREBASE_EMULATORS=true, non-release builds can simulate a UPI payment for test memberships without moving money or recording success.
 
-For local testing, put the public test `RAZORPAY_KEY_ID` in the ignored `business-functions/.env` and the test API secret `RAZORPAY_KEY_SECRET` in the emulator’s ignored `business-functions/.secret.local`. Put `RAZORPAY_WEBHOOK_SECRET` in `.secret.local` when testing the webhook. Deploy production from a separate environment that contains the live mode and public key ID. The Firebase CLI loads the base `.env` during deploys, so keep API and webhook secrets out of that file.
+For local testing, put the public test `RAZORPAY_KEY_ID` in the ignored `firebase-backend/functions/.env` and the test API secret `RAZORPAY_KEY_SECRET` in the emulator’s ignored `firebase-backend/functions/.secret.local`. Put `RAZORPAY_WEBHOOK_SECRET` in `.secret.local` when testing the webhook. Deploy production from a separate environment that contains the live mode and public key ID. The Firebase CLI loads the base `.env` during deploys, so keep API and webhook secrets out of that file.
 
-For a live deployment, include `RAZORPAY_CHECKOUT_MODE=live` and the public live `RAZORPAY_KEY_ID` in the Functions environment. Store the live API secret as `RAZORPAY_LIVE_KEY_SECRET` and the webhook secret as `RAZORPAY_WEBHOOK_SECRET` in Firebase Secret Manager. Deploy `listCustomerCatalog`, `prepareCustomerMembershipCheckout`, `verifyCustomerMembershipCheckout`, and `razorpayMembershipWebhook` in the existing Functions codebase, and distribute an app build with live checkout support. Older app builds must update before they can create live orders. For sandbox deployments, use `RAZORPAY_CHECKOUT_MODE=test` with the test key pair and `RAZORPAY_KEY_SECRET` in Secret Manager. [Firebase Secret Manager](https://firebase.google.com/docs/functions/config-env#secret-manager)
+For a live deployment, include `RAZORPAY_CHECKOUT_MODE=live` and the public live `RAZORPAY_KEY_ID` in the Functions environment. Store the live API secret as `RAZORPAY_LIVE_KEY_SECRET` and the webhook secret as `RAZORPAY_WEBHOOK_SECRET` in Firebase Secret Manager. Deploy `listCustomerCatalog`, `prepareCustomerMembershipCheckout`, `verifyCustomerMembershipCheckout`, `activateFreeCustomerMembership`, and `razorpayMembershipWebhook` in the existing Functions codebase, and distribute an app build with live checkout support. Older app builds must update before they can create live orders. For sandbox deployments, use `RAZORPAY_CHECKOUT_MODE=test` with the test key pair and `RAZORPAY_KEY_SECRET` in Secret Manager. [Firebase Secret Manager](https://firebase.google.com/docs/functions/config-env#secret-manager)
 
-To opt in to direct UPI for membership purchases, confirm S2S JSON V2 activation for the payment account, test the device handoff, and deploy `prepareCustomerMembershipCheckout` and `verifyCustomerMembershipCheckout` with `SUBBERRY_DIRECT_UPI_ENABLED=true`. In the Dashboard mode that matches the deployment, point the webhook at `razorpayMembershipWebhook` and subscribe to `payment.captured`, `payment.authorized`, `payment.failed`, and `refund.processed`. This lets Firebase reconcile payments and refunds when the customer leaves the app. **Check payment status** reconciles directly with Razorpay. Firebase captures matching authorized live payments when needed. [S2S JSON V2 activation](https://razorpay.com/docs/payments/payment-gateway/s2s-integration/json/v2/) [Razorpay webhook setup](https://razorpay.com/docs/webhooks/setup-edit-payments/)
+In the Dashboard mode that matches the deployment, point the webhook at `razorpayMembershipWebhook` and subscribe to `payment.captured`, `payment.authorized`, `payment.failed`, and `refund.processed`. This lets Firebase reconcile payments and refunds when the customer leaves the app. **Check payment status** reconciles directly with Razorpay. Firebase captures matching authorized live payments when needed. [Razorpay webhook setup](https://razorpay.com/docs/webhooks/setup-edit-payments/)
 
 The customer app shares the configured `SUBBERRY_TERMS_URL` and `SUBBERRY_PRIVACY_URL`. Set `SUBBERRY_SUPPORT_URL` when a public support page is available.
 
@@ -56,13 +66,17 @@ Business registration, KYC, and review use the callable contract from the [Subbe
 
 ## Bank account verification
 
+Changes submitted through **Edit details** appear in the review queue as **Business edit request**. The approved business profile, bank verification, and listings remain active while the team reviews the proposed changes.
+
 After the business application is approved, the owner can open **Verify bank account** from Overview and submit a UPI ID. The account holder name, bank name, account number, confirmation, and IFSC are optional. The request appears under **Bank account reviews** in the Super Admin portal. The Super Admin opens the request and approves or rejects it. Rejections include a reason that the business owner can see before resubmitting.
+
+After bank verification, the owner can tap the **Bank account** card on Overview to see the approved details. Select **Edit bank details** on that screen to submit changes for Super Admin review. The form shows the existing account number's last four digits. Enter a new number to replace it. Before submitting bank or business details changes, confirm which fields changed and review what happens after submission. Updated payment details take effect after approval.
 
 Previously approved applications are eligible for bank verification. Approved businesses can save membership drafts. Publishing requires a verified bank account for the current business application. Customer membership discovery, subscription history, and emulator test activations are available.
 
 Active Super Admins can read Subberry's Firestore records. On approval, Firebase stores the bank name, account holder, last four digits, IFSC, and `upiId` in `businesses/{businessId}/verification/bankAccountSummary`, which only active Super Admin clients can read. Call `loadBusinessBankReview` with `businessId` to read the current approved `accountSummary`. Pending reviews still use `businessId` and their queue `reference`. Firebase removes the pending bank details after the decision. An owner whose older approval lacks a summary can submit the details for review while the existing approval remains valid.
 
-The web admin portal should use Cloud Functions in `asia-south1`. Load customer profiles from `portalProfiles` with `role == 'customer'`, and businesses from `businesses`. The customer profile document ID is the Firebase Auth UID. For activity records, join `customerId` to that UID and `businessId` to the business document ID. Join captured membership purchase records in `transactions` to the plan by both `businessId` and `planId`. These receipts have `source == 'subberry_membership_checkout'` and carry refund status. An active Super Admin can also read `customerMembershipPayments` for checkout reconciliation and `customerCatalog` and `customerCatalogMetadata` for catalog audits. Use the individual business's `plans` subcollection with an active Super Admin session. To backfill verified live checkout receipts, run `node business-functions/scripts/backfill-customer-data.js --project my-first-flutter-app-26c8e --membership-purchases` with authorized application credentials, then add `--apply` to write missing receipts.
+The web admin portal should use Cloud Functions in `asia-south1`. Load customer profiles from `portalProfiles` with `role == 'customer'`, and businesses from `businesses`. The customer profile document ID is the Firebase Auth UID. For activity records, join `customerId` to that UID and `businessId` to the business document ID. Join captured membership purchase records in `transactions` to the plan by both `businessId` and `planId`. These receipts have `source == 'subberry_membership_checkout'` and carry refund status. An active Super Admin can also read `customerMembershipPayments` for checkout reconciliation and `customerCatalog` and `customerCatalogMetadata` for catalog audits. Use the individual business's `plans` subcollection with an active Super Admin session. To backfill verified live checkout receipts, run `node firebase-backend/functions/scripts/backfill-customer-data.js --project my-first-flutter-app-26c8e --membership-purchases` with authorized application credentials, then add `--apply` to write missing receipts.
 
 Overview and Customers use verified Subberry records from `subscriptions`, `transactions`, and the business-scoped customer and loyalty collections. In **Plans**, each business can create one membership. A draft fills that slot, and the **Create membership** button stays visible and disabled once a membership exists. The annual fee is fixed at ₹1. Businesses can edit the discount progression in their existing membership. The standard loyalty tier configuration lives at `membershipLevels/standard`.
 
@@ -72,16 +86,17 @@ For Apple sign-in, enable the Sign in with Apple capability for the app identifi
 
 ## Test with local Firebase
 
-Install the business Functions dependencies and start the Firebase emulators on a local project.
+From the repository root, install the Functions dependencies and start the Firebase emulators.
 
 ```sh
-npm --prefix business-functions ci
+cd firebase-backend
+npm --prefix functions ci
 firebase emulators:start --config firebase.emulators.json --project demo-account-portal --only auth,firestore,functions,storage
 ```
 
-Run the app on an Android emulator or iOS simulator with `flutter run --dart-define=USE_FIREBASE_EMULATORS=true`. This configuration uses an emulator account for the same device-bound Business Login flow.
+In a separate terminal, run `flutter run --dart-define=USE_FIREBASE_EMULATORS=true` from `mobile-app/` on an Android emulator or iOS simulator. This configuration uses an emulator account for the same device-bound Business Login flow.
 
-Run `flutter analyze`, `flutter test`, and `npm --prefix business-functions test`. With the emulators running, `node business-functions/scripts/check-onboarding-emulators.js` exercises business registration and plan permissions, customer catalog visibility, subscription ownership, duplicate activation, private notifications, and bill estimates.
+Run `flutter analyze` and `flutter test` from `mobile-app/`. Run `npm --prefix functions test` from `firebase-backend/`. With the emulators running, run `node functions/scripts/check-onboarding-emulators.js` from `firebase-backend/` to exercise business registration and plan permissions, customer catalog visibility, subscription ownership, duplicate activation, private notifications, and bill estimates.
 
 ## Firebase configuration and diagnostics
 
@@ -105,6 +120,8 @@ Crashlytics collection starts disabled. Set `--dart-define=ENABLE_CRASHLYTICS=tr
 
 Use the existing project `my-first-flutter-app-26c8e`. The Functions require a billing-enabled Firebase project and a default Cloud Storage bucket. Firebase Phone sign-in is disabled. Business owners sign in using the local code and a separate credential stored in Android Keystore or the iOS Keychain. Resetting app data or switching devices can require account recovery.
 
-Before deploying rules, merge the business workspace rules into the project's current Firestore and Storage rules. The shared project also serves existing apps, and Firebase publishes an entire ruleset at a time. Add the business review queue index in `firestore.indexes.json` and deploy the business Functions from `business-functions` using the `subberry-business` codebase in `firebase.emulators.json`.
+Before deploying rules, merge the business workspace rules into the project's current Firestore and Storage rules. The shared project also serves existing apps, and Firebase publishes an entire ruleset at a time. The business review queue index is in `firebase-backend/firestore.indexes.json`. From `firebase-backend/`, deploy the intended Functions with `firebase deploy --config firebase.emulators.json --project my-first-flutter-app-26c8e --only functions:subberry-business:<functionName>`.
 
-Deploy `syncCustomerCatalogBusiness`, `syncCustomerCatalogPlan`, `syncCustomerCatalogBank`, and `listCustomerCatalog` before backfilling the customer catalog. With Application Default Credentials that can read and write the project's Firestore data, run `node business-functions/scripts/backfill-customer-data.js --project my-first-flutter-app-26c8e` to see the scope. Add `--apply` to populate the catalog, copy previously recorded live bill payments to the transaction history, and calculate their membership totals. The callable uses the existing catalog query until the backfill marks the new catalog ready. This command uses saved Firestore payment states and makes no Razorpay requests.
+Deploy `syncCustomerCatalogBusiness`, `syncCustomerCatalogPlan`, `syncCustomerCatalogBank`, and `listCustomerCatalog` before backfilling the customer catalog. With Application Default Credentials that can read and write the project's Firestore data, run `node firebase-backend/functions/scripts/backfill-customer-data.js --project my-first-flutter-app-26c8e` to see the scope. Add `--apply` to populate the catalog, copy previously recorded live bill payments to the transaction history, and calculate their membership totals. The callable uses the existing catalog query until the backfill marks the new catalog ready. This command uses saved Firestore payment states and makes no Razorpay requests.
+
+Loyalty Streak credits the first qualifying bill in each calendar month, starting at midnight India time. To preview the streak backfill, set `SUBBERRY_FIRESTORE_DATABASE=subberry-mumbai` and run `node firebase-backend/functions/scripts/backfill-customer-data.js --project my-first-flutter-app-26c8e --loyalty-streaks`. Add `--apply` after deploying to recalculate the streaks from verified bill history.
