@@ -1,0 +1,24 @@
+{
+  "name": "functions",
+  "description": "Cloud Functions for Firebase",
+  "scripts": {
+    "serve": "firebase emulators:start --config ../firebase.emulators.json --project demo-account-portal --only functions",
+    "shell": "firebase functions:shell --config ../firebase.emulators.json --project demo-account-portal",
+    "start": "npm run shell",
+    "deploy": "firebase deploy --config ../firebase.emulators.json --only functions:subberry-business",
+    "logs": "firebase functions:log --config ../firebase.emulators.json",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": "24"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^13.6.0",
+    "firebase-functions": "^7.0.0"
+  },
+  "devDependencies": {
+    "firebase-functions-test": "^3.4.1"
+  },
+  "private": true
+}
