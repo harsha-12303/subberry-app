@@ -57,6 +57,7 @@ ThemeData subberryTheme(ThemeData base) => base.copyWith(
   progressIndicatorTheme: const ProgressIndicatorThemeData(
     color: SubberryPalette.navy,
   ),
+  listTileTheme: base.listTileTheme.copyWith(iconColor: SubberryPalette.navy),
   appBarTheme: const AppBarThemeData(
     backgroundColor: SubberryPalette.ivory,
     foregroundColor: SubberryPalette.navy,

@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../accounts.dart';
+import '../business/data/business_categories.dart';
 import 'data/customer_experience_repository.dart';
 import 'models/customer_business.dart';
 import 'models/customer_membership.dart';
@@ -101,7 +102,7 @@ class CustomerViewModel extends ChangeNotifier {
       visibleNotifications.where((notice) => !notice.read).length;
   List<String> get categories =>
       _catalog.values
-          .map((business) => business.category)
+          .map((business) => business.categoryName)
           .where((category) => category.isNotEmpty)
           .toSet()
           .toList()
@@ -313,7 +314,10 @@ class CustomerViewModel extends ChangeNotifier {
         ? const <String>[]
         : query.split(RegExp(r'\s+'));
     final place = location.trim().toLowerCase();
-    final selectedCategory = _categoryKey(category);
+    final selectedCategory =
+        (canonicalBusinessCategoryName(category) ?? category)
+            .trim()
+            .toLowerCase();
     final today = now;
     bool inArea(CustomerBusiness business) =>
         area.isNotEmpty &&
@@ -322,11 +326,12 @@ class CustomerViewModel extends ChangeNotifier {
       final haystack = [
         business.name,
         business.category,
+        business.categoryName,
         if (searchLocation) business.location,
       ].join(' ').toLowerCase();
       return words.every(haystack.contains) &&
           (selectedCategory.isEmpty ||
-              _categoryKey(business.category) == selectedCategory) &&
+              business.categoryName.trim().toLowerCase() == selectedCategory) &&
           (place.isEmpty ||
               '${business.location} ${business.address}'.toLowerCase().contains(
                 place,
@@ -367,14 +372,6 @@ class CustomerViewModel extends ChangeNotifier {
           : primary;
     });
   }
-
-  static String _categoryKey(String category) =>
-      switch (category.trim().toLowerCase()) {
-        'dining' || 'food & dining' => 'food & dining',
-        'wellness' || 'health & wellness' => 'health & wellness',
-        'shopping' || 'retail and shopping' => 'retail and shopping',
-        final value => value,
-      };
 
   Future<void> markRead(String id) => repository.markRead(uid, id);
   Future<CustomerBillQuote> quoteBill(String id, int paise) =>

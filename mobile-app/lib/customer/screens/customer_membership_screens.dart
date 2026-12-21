@@ -12,6 +12,7 @@ import '../models/customer_passport_progress.dart';
 import 'customer_components.dart';
 import 'customer_membership_checkout_screen.dart';
 import 'customer_passport_sections.dart';
+import 'customer_tier_style.dart';
 import 'customer_wallet_card.dart';
 
 class CustomerSubscriptionSuccess extends StatelessWidget {
@@ -126,21 +127,32 @@ class ActiveMembershipScreen extends StatelessWidget {
       return Scaffold(
         backgroundColor: customerSurface,
         appBar: AppBar(
-          toolbarHeight: 53,
-          leadingWidth: 46,
+          toolbarHeight: 56,
+          leadingWidth: 53,
           titleSpacing: 0,
           backgroundColor: customerSurface,
           foregroundColor: customerInk,
           surfaceTintColor: Colors.transparent,
+          leading: Navigator.canPop(context)
+              ? Center(
+                  child: IconButton(
+                    tooltip: MaterialLocalizations.of(context)
+                        .backButtonTooltip,
+                    onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 19),
+                    style: IconButton.styleFrom(backgroundColor: Colors.white),
+                  ),
+                )
+              : null,
           title: const Text(
             'Membership',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
         ),
         body: SafeArea(
           bottom: unavailable,
           child: CustomerPageBody(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 18),
             children: [
               if (loading)
                 const LinearProgressIndicator(
@@ -161,14 +173,14 @@ class ActiveMembershipScreen extends StatelessWidget {
                 )
               else ...[
                 PassportDiscountSummary(membership: record, now: now),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 PassportSpendRewards(progress: progression),
                 const SizedBox(height: 12),
                 if (hasLegacyStreak)
                   _LoyaltyPassport(record: record, now: now)
                 else
                   PassportLoyaltyStreak(progress: progression),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 PassportNextOpportunity(
                   progress: progression,
                   planMaximumDiscount: plan.maximumDiscount,
@@ -208,7 +220,7 @@ class ActiveMembershipScreen extends StatelessWidget {
                       ),
                       if (plan.minimumBillPaise > 0)
                         CustomerLabelValue(
-                          'Minimum qualifying bill',
+                          'Minimum bill for a discount',
                           moneyLabel(plan.minimumBillPaise),
                         ),
                       if (plan.maximumDiscountPaise case final cap?)
@@ -284,7 +296,16 @@ class _PassportExpansionState extends State<_PassportExpansion> {
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : passportMotion,
-        child: const Icon(Icons.chevron_right_rounded, size: 18),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: customerTint,
+            shape: BoxShape.circle,
+          ),
+          child: const Padding(
+            padding: EdgeInsets.all(4),
+            child: Icon(Icons.chevron_right_rounded, size: 17),
+          ),
+        ),
       ),
       title: Text(
         widget.title,
@@ -336,7 +357,7 @@ class _LoyaltyPassport extends StatelessWidget {
       children: [
         if (next != null) ...[
           CustomerCard(
-            color: passportTierFinishes[next].first,
+            gradient: customerTierStyles[next].gradient,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -514,10 +535,18 @@ class _PassportActivityState extends State<_PassportActivity> {
                   ),
                 );
           return _PassportExpansion(
-            title: 'Reward Activity',
+            title: 'Bill & Reward History',
             child: _history(
               snapshot,
-              records?.where((item) => item.savingsPaise > 0),
+              records?.where(
+                (item) =>
+                    item.savingsPaise > 0 ||
+                    (item.rewardProgress?.spendPaise ?? 0) > 0 ||
+                    item.rewardProgress?.visit == 'counted' ||
+                    (item.rewardProgress == null &&
+                        membership.plan.rewards != null &&
+                        item.amountPaise > item.refundedAmountPaise),
+              ),
             ),
           );
         },
@@ -535,8 +564,30 @@ class _PassportActivityState extends State<_PassportActivity> {
     }
     if (records == null) return const LinearProgressIndicator();
     if (records.isEmpty) {
+      final membership = widget.membership;
+      if (membership.totalSpendingPaise > 0 || membership.completedVisits > 0) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Individual bill details are unavailable for this progress.',
+              style: TextStyle(color: customerMuted),
+            ),
+            if (membership.totalSpendingPaise > 0)
+              CustomerLabelValue(
+                'Spend credited',
+                moneyLabel(membership.totalSpendingPaise),
+              ),
+            if (membership.completedVisits > 0)
+              CustomerLabelValue(
+                'Visits credited',
+                '${membership.completedVisits}',
+              ),
+          ],
+        );
+      }
       return const Text(
-        'No verified bill savings yet.',
+        'No reward activity yet.',
         style: TextStyle(color: customerMuted),
       );
     }
@@ -545,7 +596,16 @@ class _PassportActivityState extends State<_PassportActivity> {
         for (final item in records)
           CustomerLabelValue(
             dateLabel(context, item.paidAt),
-            'Saved ${moneyLabel(item.savingsPaise)}',
+            [
+              if (item.savingsPaise > 0)
+                'Saved ${moneyLabel(item.savingsPaise)}',
+              if ((item.rewardProgress?.spendPaise ?? 0) > 0)
+                '${moneyLabel(item.rewardProgress!.spendPaise!)} toward Spend Rewards',
+              if (item.rewardProgress?.visit == 'counted')
+                'Streak credit earned',
+              if (item.rewardProgress == null && item.savingsPaise == 0)
+                'Verified bill · ${moneyLabel(item.amountPaise - item.refundedAmountPaise)} paid',
+            ].join('\n'),
           ),
       ],
     );
@@ -603,7 +663,7 @@ class ActiveMembershipSummary extends StatelessWidget {
           ),
           if (plan.minimumBillPaise > 0)
             CustomerLabelValue(
-              'Minimum eligible bill',
+              'Minimum bill for a discount',
               moneyLabel(plan.minimumBillPaise),
             ),
           if (plan.maximumDiscountPaise case final cap?)

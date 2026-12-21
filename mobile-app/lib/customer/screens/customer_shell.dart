@@ -180,7 +180,7 @@ class _CustomerShellState extends State<CustomerShell> {
               onSelected: _select,
               extendBody: true,
               wrapLabels: true,
-              indicatorColor: customerAccent,
+              indicatorColor: SubberryPalette.lavenderSoft,
               selectedColor: customerInk,
               tabs: [
                 SubberryNavigationTab(

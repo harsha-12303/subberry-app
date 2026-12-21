@@ -53,11 +53,11 @@ void main() {
       );
     }
 
-    for (final (tier, label, color) in [
-      ('bronze', 'Bronze level', customerBronzeCardColor),
-      ('silver', 'Silver level', const Color(0xffd7dfe8)),
-      ('gold', 'Gold level', const Color(0xffebd397)),
-      ('platinum', 'Platinum level', const Color(0xffd2dae0)),
+    for (final (tier, label, colors) in [
+      ('bronze', 'Bronze level', [0xFFF5E5D5, 0xFFE9C5A5, 0xFFD9AA82]),
+      ('silver', 'Silver level', [0xFFF4F6F8, 0xFFE1E6EC, 0xFFC5CED8]),
+      ('gold', 'Gold level', [0xFFFFF6DA, 0xFFF5E4AC, 0xFFE6CB7C]),
+      ('platinum', 'Platinum level', [0xFFF0F1FA, 0xFFDDE2F0, 0xFFC1CBE0]),
     ]) {
       await showTier(tier);
       await tester.pumpAndSettle();
@@ -74,7 +74,7 @@ void main() {
             .first,
       );
       final decoration = card.decoration! as BoxDecoration;
-      expect(decoration.color, color);
+      expect(decoration.gradient?.colors, colors.map(Color.new).toList());
     }
   });
 

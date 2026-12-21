@@ -31,7 +31,7 @@ void main() {
   installUnhandledErrorHandlers(diagnostics);
   runApp(
     AccountPortal(
-      bootstrap: FirebaseBootstrap(diagnostics),
+     large bootstrap: FirebaseBootstrap(diagnostics),
       onStartupReady: showFirstFrame,
     ),
   );

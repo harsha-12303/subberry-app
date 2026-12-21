@@ -61,17 +61,31 @@ test("verified bills count spending, one visit per month, missed months and refu
     bill("unverified", "2025-05-03T10:00:00Z", {status: "pending"}),
   ];
   const totals = summarizeBills(member, bills);
-  assert.equal(totals.completedVisits, 4);
+  assert.equal(totals.completedVisits, 5);
   assert.equal(totals.totalSpendingPaise, 2520000);
-  assert.equal(totals.loyaltyLevel, 3);
+  assert.equal(totals.loyaltyLevel, 5);
   assert.equal(totals.lastLoyaltyVisitMonth, 4);
-  assert.equal(totals.currentDiscount, 7);
-  assert.equal(rewardDiscountAt({...member, ...totals}, Date.parse("2025-06-30T10:00:00Z")), 7);
-  assert.equal(rewardDiscountAt({...member, ...totals}, Date.parse("2025-07-31T10:00:00Z")), 5 + 4 / 3);
+  assert.equal(totals.currentDiscount, 25 / 3);
+  const repeat = {};
+  summarizeBills(member, bills, {id: "repeat", progress: repeat});
+  assert.deepEqual(repeat, {spendPaise: 500000, visit: "alreadyCounted",
+    discountBefore: 5 / 3, discountAfter: 8 / 3});
+  const below = {};
+  summarizeBills(member, bills, {id: "below", progress: below});
+  assert.equal(below.visit, "counted");
+  assert.equal(below.spendPaise, 20000);
+  assert.equal(below.discountBefore, 6);
+  assert.equal(below.discountAfter, 20 / 3);
+  const nextAprilBill = {};
+  summarizeBills(member, [...bills, bill("april-repeat", "2025-04-03T10:00:00Z")],
+    {id: "april-repeat", progress: nextAprilBill});
+  assert.equal(nextAprilBill.visit, "alreadyCounted");
+  assert.equal(rewardDiscountAt({...member, ...totals}, Date.parse("2025-06-30T10:00:00Z")), 25 / 3);
+  assert.equal(rewardDiscountAt({...member, ...totals}, Date.parse("2025-07-31T10:00:00Z")), 23 / 3);
 
   const refunded = summarizeBills(member, bills.map((entry) => entry.id === "two" ?
     {...entry, refundedAmountPaise: entry.amountPaise} : entry));
-  assert.equal(refunded.completedVisits, 3);
+  assert.equal(refunded.completedVisits, 4);
   assert.equal(refunded.totalSpendingPaise, 2020000);
-  assert.equal(refunded.loyaltyLevel, 1);
+  assert.equal(refunded.loyaltyLevel, 3);
 });

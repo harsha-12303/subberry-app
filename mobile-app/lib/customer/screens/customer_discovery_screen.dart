@@ -2,19 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../business/data/business_categories.dart';
 import '../../loading_ui.dart';
 import '../../subberry_mark.dart';
 import '../customer_view_model.dart';
 import '../models/customer_business.dart';
+import '../models/customer_discount_progress.dart';
 import 'customer_components.dart';
 
-const _homeCategories = [
-  'Food & Dining',
-  'Fitness',
-  'Pet Care',
-  'Salon & Grooming',
-  'Retail and Shopping',
-];
+const _moreCategory = 'More';
 
 class CustomerHomeScreen extends StatelessWidget {
   const CustomerHomeScreen({
@@ -39,10 +35,15 @@ class CustomerHomeScreen extends StatelessWidget {
       final popular = model
           .businesses(sort: CustomerSort.popularity)
           .where((business) => business.plans.isNotEmpty);
-      final featured = [
-        ...popular.where((business) => business.featured),
-        ...popular.where((business) => !business.featured),
-      ].take(4).toList();
+      final featuredPlans = popular.where((business) => business.featured);
+      final featured = (featuredPlans.isEmpty ? popular : featuredPlans)
+          .take(4)
+          .toList();
+      final activeCount = model.activeMemberships.length;
+      final showCount = model.membershipsConfirmed && activeCount > 0;
+      final walletLabel = showCount
+          ? 'Wallet, $activeCount active ${activeCount == 1 ? 'membership' : 'memberships'}'
+          : 'Wallet';
       final firstName = model.profile.name.trim().split(RegExp(r'\s+')).first;
       return _catalogBody(
         model: model,
@@ -50,26 +51,28 @@ class CustomerHomeScreen extends StatelessWidget {
         onBusiness: onBusiness,
         onLoadMore: model.loadMore,
         onRefresh: model.reloadCatalog,
-        showMembershipStatus: true,
         header: [
           _HomeHeader(
-            wallet: IconButton(
-              tooltip: 'Membership Wallet',
-              onPressed: onWallet,
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: customerLine),
-                foregroundColor: customerAction,
-              ),
-              icon: Badge.count(
-                count: model.activeMemberships.length,
-                backgroundColor: customerAccent,
-                textColor: customerInk,
-                isLabelVisible:
-                    !model.loadingMemberships && model.membershipError == null,
-                child: const Icon(
-                  Icons.account_balance_wallet_outlined,
-                  size: 21,
+            wallet: Tooltip(
+              message: walletLabel,
+              excludeFromSemantics: true,
+              child: Semantics(
+                label: walletLabel,
+                excludeSemantics: true,
+                button: true,
+                onTap: onWallet,
+                child: TextButton.icon(
+                  onPressed: onWallet,
+                  icon: const Icon(
+                    Icons.account_balance_wallet_outlined,
+                    size: 18,
+                  ),
+                  label: Text(showCount ? 'Wallet ($activeCount)' : 'Wallet'),
+                  style: TextButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: customerLine),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
                 ),
               ),
             ),
@@ -113,13 +116,11 @@ class CustomerHomeScreen extends StatelessWidget {
                     for (final business in featured)
                       SizedBox(
                         width: 160,
-                        child: CustomerBusinessCard(
+                        child: _catalogBusinessCard(
+                          model: model,
                           key: ValueKey('top-${business.id}'),
                           business: business,
                           compact: true,
-                          hasActiveMembership: model
-                              .activeFor(business)
-                              .isNotEmpty,
                           onTap: () => onBusiness(business),
                         ),
                       ),
@@ -129,22 +130,53 @@ class CustomerHomeScreen extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 20),
-          Row(
-            children: [
-              const Expanded(
-                child: CustomerHeader('Discover Businesses', section: true),
+          const CustomerHeader('Discover Businesses', section: true),
+          const SizedBox(height: 8),
+          if (businesses.isNotEmpty || model.catalogError == null) ...[
+            OutlinedButton.icon(
+              onPressed: () => onBrowse(''),
+              style: OutlinedButton.styleFrom(
+                alignment: AlignmentDirectional.centerStart,
               ),
-              IconButton(
-                tooltip: 'Search businesses',
-                onPressed: () => onBrowse(''),
-                icon: const Icon(Icons.search_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
+              icon: const Icon(Icons.search_rounded),
+              label: const Text('Search businesses'),
+            ),
+            const SizedBox(height: 8),
+          ],
         ],
       );
     },
+  );
+}
+
+Widget _catalogBusinessCard({
+  required CustomerViewModel model,
+  required Key key,
+  required CustomerBusiness business,
+  required VoidCallback onTap,
+  bool compact = false,
+}) {
+  final memberships = model.activeFor(business);
+  final now = model.now;
+  final goal = memberships.length == 1
+      ? nextCustomerDiscount(memberships.single, now)
+      : null;
+  final nextReward = switch (goal) {
+    null => null,
+    final goal when goal.availableAt?.isAfter(now) ?? false => null,
+    final goal when goal.spendPaise > 0 =>
+      '${membershipAmountLabel(goal.spendPaise)} to next reward',
+    final goal =>
+      '${goal.visits} qualifying ${goal.visits == 1 ? 'visit' : 'visits'} to next reward',
+  };
+  return CustomerBusinessCard(
+    key: key,
+    business: business,
+    compact: compact,
+    hasActiveMembership: memberships.isNotEmpty,
+    membershipKnown: model.membershipsConfirmed,
+    nextReward: nextReward,
+    onTap: onTap,
   );
 }
 
@@ -245,7 +277,9 @@ class CustomerBusinessSearchScreen extends StatefulWidget {
 class _CustomerBusinessSearchScreenState
     extends State<CustomerBusinessSearchScreen> {
   final _search = TextEditingController();
-  late String _category = widget.initialCategory;
+  late String _category =
+      canonicalBusinessCategoryName(widget.initialCategory) ??
+      widget.initialCategory;
   CustomerDiscovery _filter = CustomerDiscovery.all;
   Timer? _catalogSearch;
 
@@ -293,69 +327,110 @@ class _CustomerBusinessSearchScreenState
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
-    body: SafeArea(
-      child: ListenableBuilder(
-        listenable: widget.model,
-        builder: (context, _) => _catalogBody(
-          model: widget.model,
-          results: widget.model.businesses(
-            search: _search.text,
-            searchLocation: false,
-            category: _category,
-            discovery: _filter,
-            sort: _filter == CustomerDiscovery.newBusinesses
-                ? CustomerSort.newest
-                : CustomerSort.name,
-          ),
-          onBusiness: widget.onBusiness,
-          onLoadMore: _loadMore,
-          onRefresh: _refreshCatalog,
-          header: [
-            CustomerSearchField(
-              controller: _search,
-              hint: 'Search businesses',
-              onChanged: (_) => _changeFilters(() {}),
-              onClear: _search.text.isEmpty
-                  ? null
-                  : () => _changeFilters(_search.clear),
+  Widget build(BuildContext context) {
+    final selectedCategory = businessCategories
+        .where((category) => category.name == _category)
+        .firstOrNull;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: widget.model,
+          builder: (context, _) => _catalogBody(
+            model: widget.model,
+            results: widget.model.businesses(
+              search: _search.text,
+              searchLocation: false,
+              category: _category,
+              discovery: _filter,
+              sort: _filter == CustomerDiscovery.newBusinesses
+                  ? CustomerSort.newest
+                  : CustomerSort.name,
             ),
-            if (_category.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: InputChip(
-                  label: Text(_category),
-                  onDeleted: () => _changeFilters(() => _category = ''),
+            onBusiness: widget.onBusiness,
+            onLoadMore: _loadMore,
+            onRefresh: _refreshCatalog,
+            header: [
+              CustomerSearchField(
+                controller: _search,
+                hint: 'Search businesses',
+                onChanged: (_) => _changeFilters(() {}),
+                onClear: _search.text.isEmpty
+                    ? null
+                    : () => _changeFilters(_search.clear),
+                suffix: PopupMenuButton<String>(
+                  tooltip: 'Filters',
+                  position: PopupMenuPosition.under,
+                  initialValue: _category,
+                  icon: Badge(
+                    isLabelVisible: _category.isNotEmpty,
+                    backgroundColor: customerAccent,
+                    child: const Icon(
+                      Icons.filter_list_rounded,
+                      color: customerInk,
+                    ),
+                  ),
+                  onSelected: (category) =>
+                      _changeFilters(() => _category = category),
+                  itemBuilder: (context) => [
+                    CheckedPopupMenuItem<String>(
+                      value: '',
+                      checked: _category.isEmpty,
+                      child: const Text('All categories'),
+                    ),
+                    for (final category in businessCategories)
+                      CheckedPopupMenuItem<String>(
+                        value: category.name,
+                        checked: _category == category.name,
+                        child: Text(category.name),
+                      ),
+                  ],
                 ),
               ),
-            ],
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 7,
-              children: [
-                for (final (filter, label) in const [
-                  (CustomerDiscovery.all, 'All'),
-                  (CustomerDiscovery.newBusinesses, 'New'),
-                  (CustomerDiscovery.topPicks, 'Top Picks'),
-                  (CustomerDiscovery.trending, 'Trending'),
-                ])
-                  CustomerChoice(
-                    label: label,
-                    value: filter,
-                    selected: _filter,
-                    onSelected: (value) =>
-                        _changeFilters(() => _filter = value),
+              if (_category.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: InputChip(
+                    avatar:
+                        selectedCategory == null || _category == _moreCategory
+                        ? null
+                        : _CategoryPhoto(
+                            category: selectedCategory,
+                            radius: 12,
+                          ),
+                    label: Text(_category),
+                    deleteButtonTooltipMessage: 'Clear category filter',
+                    onDeleted: () => _changeFilters(() => _category = ''),
                   ),
+                ),
               ],
-            ),
-            const SizedBox(height: 10),
-          ],
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 7,
+                children: [
+                  for (final (filter, label) in const [
+                    (CustomerDiscovery.all, 'All'),
+                    (CustomerDiscovery.newBusinesses, 'New'),
+                    (CustomerDiscovery.topPicks, 'Top Picks'),
+                    (CustomerDiscovery.trending, 'Trending'),
+                  ])
+                    CustomerChoice(
+                      label: label,
+                      value: filter,
+                      selected: _filter,
+                      onSelected: (value) =>
+                          _changeFilters(() => _filter = value),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 Widget _catalogBody({
@@ -365,7 +440,6 @@ Widget _catalogBody({
   required Future<void> Function() onLoadMore,
   required Future<void> Function() onRefresh,
   required List<Widget> header,
-  bool showMembershipStatus = false,
 }) {
   final footer = [
     if (results.isEmpty && model.loadingCatalog)
@@ -405,11 +479,10 @@ Widget _catalogBody({
       return Padding(
         key: ValueKey('catalog-row-${business.id}'),
         padding: const EdgeInsets.only(bottom: 10),
-        child: CustomerBusinessCard(
+        child: _catalogBusinessCard(
+          model: model,
           key: ValueKey('discover-${business.id}'),
           business: business,
-          hasActiveMembership:
-              showMembershipStatus && model.activeFor(business).isNotEmpty,
           onTap: () => onBusiness(business),
         ),
       );
@@ -438,9 +511,9 @@ class _CategoryRail extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       const spacing = 5.0;
+      const visibleTiles = 5;
       final tileWidth =
-          (constraints.maxWidth - spacing * (_homeCategories.length - 1)) /
-          _homeCategories.length;
+          (constraints.maxWidth - spacing * (visibleTiles - 1)) / visibleTiles;
       return SingleChildScrollView(
         key: const ValueKey('customer-category-rail'),
         scrollDirection: Axis.horizontal,
@@ -448,12 +521,14 @@ class _CategoryRail extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: spacing,
           children: [
-            for (final category in _homeCategories)
+            for (final category in businessCategories.where(
+              (category) => category.name != _moreCategory,
+            ))
               SizedBox(
                 width: tileWidth.clamp(52.0, 76.0),
                 child: _CategoryFilter(
-                  name: category,
-                  onTap: () => onSelected(category),
+                  category: category,
+                  onTap: () => onSelected(category.name),
                 ),
               ),
           ],
@@ -464,27 +539,14 @@ class _CategoryRail extends StatelessWidget {
 }
 
 class _CategoryFilter extends StatelessWidget {
-  const _CategoryFilter({required this.name, required this.onTap});
+  const _CategoryFilter({required this.category, required this.onTap});
 
-  final String name;
+  final BusinessCategory category;
 
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final category = name.trim().toLowerCase();
-    final (photo, tint) = switch (category) {
-      'food & dining' ||
-      'cafés' ||
-      'dining' => ('food-dining', const Color(0xFFFBF3EA)),
-      'fitness' ||
-      'health & wellness' ||
-      'wellness' => ('fitness', const Color(0xFFEDF7F0)),
-      'pet care' => ('pet-care', const Color(0xFFFCF7E6)),
-      'salon & grooming' => ('salon-grooming', const Color(0xFFFAEEF3)),
-      'retail and shopping' || 'shopping' => ('retail-shopping', customerTint),
-      _ => ('local-business', const Color(0xFFEDF4FA)),
-    };
     return Semantics(
       button: true,
       child: Material(
@@ -494,21 +556,10 @@ class _CategoryFilter extends StatelessWidget {
           onTap: onTap,
           child: Column(
             children: [
-              Ink(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: tint,
-                  image: DecorationImage(
-                    image: AssetImage('assets/category_photos/$photo.jpg'),
-                    fit: BoxFit.cover,
-                  ),
-                ),
-              ),
+              _CategoryPhoto(category: category, radius: 24),
               const SizedBox(height: 4),
               Text(
-                category == 'retail and shopping' ? 'Retail & Shopping' : name,
+                category.name,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: customerInk,
@@ -523,6 +574,20 @@ class _CategoryFilter extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CategoryPhoto extends StatelessWidget {
+  const _CategoryPhoto({required this.category, required this.radius});
+
+  final BusinessCategory category;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => CircleAvatar(
+    radius: radius,
+    backgroundColor: category.tint,
+    backgroundImage: AssetImage('assets/category_photos/${category.photo}.jpg'),
+  );
 }
 
 class _HomeHeader extends StatelessWidget {

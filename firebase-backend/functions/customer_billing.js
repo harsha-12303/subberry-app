@@ -38,7 +38,7 @@ function paidAt(checkout) {
   return checkout.paidAt ?? checkout.verifiedAt ?? checkout.createdAt;
 }
 
-function summarizeBills(membership, checkouts) {
+function summarizeBills(membership, checkouts, receipt) {
   const {plan} = membership;
   const bills = checkouts.filter((checkout) => checkout.bill && checkout.testMode === false &&
     checkout.status === "succeeded" && paidAt(checkout));
@@ -55,41 +55,60 @@ function summarizeBills(membership, checkouts) {
   const expiry = membership.expiryDate?.toMillis();
   for (const checkout of bills) {
     const {retained, discount, eligible} = billTotals(checkout, plan);
+    const progress = receipt?.id === checkout.id ? receipt.progress : null;
     if (retained === 0) continue;
     const time = paidAt(checkout);
     if (plan.rewardTerms) {
       const paid = time.toMillis();
       const month = membershipMonth(start, paid);
       if (month < 0 || !(paid < expiry)) continue;
+      const before = loyaltyAtMonth(loyaltyLevel, lastLoyaltyVisitMonth, month);
+      const firstVisit = month !== lastLoyaltyVisitMonth;
+      if (progress) {
+        progress.spendPaise = retained;
+        progress.discountBefore = combinedDiscount(plan.rewardTerms, totalSpendingPaise, before);
+        progress.visit = !firstVisit ? "alreadyCounted" :
+          before === rewardSteps ? "maximumReached" : "counted";
+      }
       totalSpendingPaise += retained;
       totalSavingsPaise += discount;
       lastActivity = time;
-      if (eligible && month !== lastLoyaltyVisitMonth) {
-        loyaltyLevel = Math.min(rewardSteps, loyaltyAtMonth(loyaltyLevel, lastLoyaltyVisitMonth, month) + 1);
+      if (firstVisit) {
+        loyaltyLevel = Math.min(rewardSteps, before + 1);
         lastLoyaltyVisitMonth = month;
         completedVisits++;
+      }
+      if (progress) {
+        progress.discountAfter = combinedDiscount(plan.rewardTerms, totalSpendingPaise, loyaltyLevel);
       }
       continue;
     }
     if (plan.tierVisits) {
       loyaltyProgress = decayProgress(loyaltyProgress, plan, lastActivity?.toMillis(), time.toMillis());
+      if (progress) progress.discountBefore = discountForProgress(loyaltyProgress, plan);
       if (eligible) loyaltyProgress++;
     } else {
       currentDiscount = discountAt(currentDiscount, plan, lastActivity?.toMillis(), time.toMillis());
+      if (progress) progress.discountBefore = currentDiscount;
     }
     lastActivity = time;
     totalSavingsPaise += discount;
+    if (progress) {
+      progress.visit = eligible ? "counted" : "belowMinimum";
+      progress.discountAfter = plan.tierVisits ? discountForProgress(loyaltyProgress, plan) : currentDiscount;
+    }
     if (!eligible) continue;
     completedVisits++;
     if (!plan.tierVisits && plan.qualifyingPurchases && plan.discountIncrease &&
         completedVisits % plan.qualifyingPurchases === 0) {
       currentDiscount = Math.min(plan.maximumDiscount ?? 100, currentDiscount + plan.discountIncrease);
+      if (progress) progress.discountAfter = currentDiscount;
     }
   }
   if (plan.rewardTerms) {
     currentDiscount = combinedDiscount(plan.rewardTerms, totalSpendingPaise, loyaltyLevel);
     return {currentDiscount, totalSpendingPaise, loyaltyLevel, lastLoyaltyVisitMonth, loyaltyCalendarMonths: true,
-      totalSavingsPaise, completedVisits, discountLastActivityAt: lastActivity};
+      loyaltyCountsAllPaidBills: true, totalSavingsPaise, completedVisits, discountLastActivityAt: lastActivity};
   }
   if (plan.tierVisits) {
     return {currentDiscount: discountForProgress(loyaltyProgress, plan), loyaltyProgress,
@@ -105,14 +124,15 @@ function successfulBillHistory(db, membershipId) {
 }
 
 async function currentBillMembership(reader, db, membershipId, membership) {
-  const calendarUpgrade = membership.plan.rewardTerms && membership.loyaltyCalendarMonths !== true;
+  const streakUpgrade = membership.plan.rewardTerms && membership.loyaltyCountsAllPaidBills !== true;
   const tierUpgrade = !membership.plan.rewardTerms && membership.plan.tierVisits &&
     membership.legacyTierBilling !== true && membership.completedVisits > 0;
-  if (!calendarUpgrade && !tierUpgrade) return membership;
+  if (!streakUpgrade && !tierUpgrade) return membership;
   const query = successfulBillHistory(db, membershipId);
   const history = await (reader === db ? query.get() : reader.get(query));
   const bills = history.docs.map((doc) => ({...doc.data(), id: doc.id}));
-  if (tierUpgrade && !bills.some((bill) => bill.bill && bill.testMode === false)) return membership;
+  if ((tierUpgrade || membership.completedVisits > 0) &&
+      !bills.some((bill) => bill.bill && bill.testMode === false)) return membership;
   return {...membership, ...summarizeBills(membership, bills)};
 }
 
@@ -126,7 +146,14 @@ async function readBillSummary(transaction, db, checkout) {
   if (!membership?.plan || membership.customerId !== checkout.customerId ||
       membership.businessId !== checkout.businessId) return null;
   const bills = history.docs.filter((doc) => doc.id !== checkout.id).map((doc) => ({...doc.data(), id: doc.id}));
-  return {member, totals: summarizeBills(membership, [...bills, checkout])};
+  const progress = checkout.testMode === false ? {
+    spendPaise: membership.plan.rewardTerms ? 0 : null,
+    visit: (checkout.refundedAmountPaise ?? 0) >= checkout.amountPaise ? "refunded" : "outsideMembership",
+    discountBefore: null,
+    discountAfter: null,
+  } : null;
+  const receipt = progress ? {id: checkout.id, progress} : null;
+  return {member, totals: summarizeBills(membership, [...bills, checkout], receipt), progress};
 }
 
 function transactionRecord(checkout) {
@@ -144,7 +171,8 @@ function transactionRecord(checkout) {
     status, paymentVerificationStatus: "verified", currency: "INR",
     razorpayPaymentId: checkout.paymentId, paymentMethod: checkout.paymentMethod ?? null,
     ...(bill ? {billAmountPaise: bill.amountPaise, originalDiscountPaise: bill.discountPaise,
-      discountPaise: billTotals(checkout, checkout.plan).discount} : {}),
+      discountPaise: billTotals(checkout, checkout.plan).discount,
+      ...(checkout.rewardProgress ? {rewardProgress: checkout.rewardProgress} : {})} : {}),
     finalAmountPaise: checkout.amountPaise, amountRefundedPaise: refunded,
     createdAt: paidAt(checkout) ?? Timestamp.now(),
     refunds: checkout.refunds?.map((refund) => ({...refund, status: "completed"})) ??

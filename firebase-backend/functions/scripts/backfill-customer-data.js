@@ -70,7 +70,7 @@ async function backfillLoyaltyStreaks(db, apply) {
       .where("status", "==", "succeeded");
     const check = async (transaction) => {
       const membership = transaction ? (await transaction.get(doc.ref)).data() : doc.data();
-      if (!membership?.plan?.rewardTerms || membership.loyaltyCalendarMonths === true) return "alreadyCurrent";
+      if (!membership?.plan?.rewardTerms || membership.loyaltyCountsAllPaidBills === true) return "alreadyCurrent";
       const payments = transaction ? await transaction.get(history) : await history.get();
       const bills = payments.docs.map((payment) => ({...payment.data(), id: payment.id}));
       if (!membership.subscriptionDate || !membership.expiryDate ||
@@ -81,7 +81,7 @@ async function backfillLoyaltyStreaks(db, apply) {
         const {loyaltyLevel, lastLoyaltyVisitMonth, completedVisits} = summarizeBills(membership, bills);
         const currentDiscount = combinedDiscount(membership.plan.rewardTerms, membership.totalSpendingPaise ?? 0, loyaltyLevel);
         transaction.update(doc.ref, {loyaltyLevel, lastLoyaltyVisitMonth, completedVisits, currentDiscount,
-          loyaltyCalendarMonths: true});
+          loyaltyCalendarMonths: true, loyaltyCountsAllPaidBills: true});
       }
       return "recalculated";
     };

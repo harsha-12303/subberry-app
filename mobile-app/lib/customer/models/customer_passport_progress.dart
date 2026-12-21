@@ -12,7 +12,8 @@ int passportDiscountTier(double discount) => passportTierThresholds
 
 int passportTier(CustomerMembership membership, DateTime now) =>
     membership.plan.rewards == null
-    ? membership.tierIndex ?? passportDiscountTier(membership.discountAt(now))
+    ? membership.tierIndexAt(now) ??
+          passportDiscountTier(membership.discountAt(now))
     : passportDiscountTier(membership.discountAt(now));
 
 typedef PassportOpportunity = ({int spendPaise, int visits, double discount});

@@ -165,7 +165,7 @@ function createMembership(transaction, db, {membershipRef, keyRef, uid, business
     status: "active", testMode, isRenewal, currentDiscount: plan.startingDiscount,
     totalSavingsPaise: 0, completedVisits: 0,
     ...(plan.rewardTerms ? {loyaltyLevel: 0, lastLoyaltyVisitMonth: -1, loyaltyCalendarMonths: true,
-      totalSpendingPaise: 0} :
+      loyaltyCountsAllPaidBills: true, totalSpendingPaise: 0} :
       plan.tierVisits ? {currentTier: "bronze", loyaltyProgress: 0, totalSpendingPaise: 0} : {}),
     ...(payment ? {paidAmountPaise: payment.amount, razorpayPaymentId: payment.id,
       refundedAmountPaise: payment.amount_refunded ?? 0} : {}),

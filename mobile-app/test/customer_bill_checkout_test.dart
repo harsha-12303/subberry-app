@@ -293,6 +293,17 @@ void main() {
           await _tapText(tester, 'Check payment status');
         }
         expect(find.text('Payment verified'), findsOneWidget);
+        expect(find.text('Bill receipt'), findsOneWidget);
+        expect(find.text('Spend Rewards credited'), findsOneWidget);
+        expect(
+          find.text('This bill payment counted toward your streak.'),
+          findsOneWidget,
+        );
+        expect(find.text('6.25%'), findsOneWidget);
+        expect(
+          find.text('Available on future eligible bills.'),
+          findsOneWidget,
+        );
       },
       variant: const TargetPlatformVariant({
         TargetPlatform.android,
@@ -395,6 +406,13 @@ class _BillRepository implements CustomerExperienceRepository {
     'amountPaise': _bill.payablePaise,
     'businessName': 'Blue Sprout Cafe',
     'plan': plan,
+    if (_status == 'succeeded')
+      'rewardProgress': {
+        'spendPaise': _bill.payablePaise,
+        'visit': 'counted',
+        'discountBefore': 5,
+        'discountAfter': 6.25,
+      },
     'bill': {
       'amountPaise': _bill.amountPaise,
       'discountPaise': _bill.discountPaise,

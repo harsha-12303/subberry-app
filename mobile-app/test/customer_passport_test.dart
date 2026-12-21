@@ -6,6 +6,7 @@ import 'package:customer_business_portal/customer/models/customer_passport_progr
 import 'package:customer_business_portal/customer/screens/customer_components.dart';
 import 'package:customer_business_portal/customer/screens/customer_membership_screens.dart';
 import 'package:customer_business_portal/customer/screens/customer_passport_sections.dart';
+import 'package:customer_business_portal/customer/screens/customer_tier_style.dart';
 import 'package:customer_business_portal/customer/screens/customer_subscriptions_wallet.dart';
 import 'package:customer_business_portal/subberry_theme.dart';
 import 'package:flutter/material.dart';
@@ -70,6 +71,7 @@ class _Repository implements CustomerExperienceRepository {
   Stream<List<CustomerBillPayment>> watchBillPayments(String uid) =>
       Stream.value([
         _bill('b', 'Beta', 43200, 7300),
+        _bill('b', 'Beta', 100, 0),
         _bill('a', 'Alpha', 99900, 9800),
         _bill('other-beta', 'Beta', 88800, 8700),
         _bill('b', 'Alpha', 77700, 7600),
@@ -134,8 +136,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('BETA · BRONZE'), findsOneWidget);
     expect(find.text('SPEND REWARDS'), findsOneWidget);
-    expect(find.text('₹0 of ₹60,000 spent'), findsOneWidget);
-    expect(find.text('0 of 12 rewards earned'), findsOneWidget);
+    expect(find.text('₹0 of ₹5,000'), findsOneWidget);
+    expect(find.text('Spend ₹5,000 more for +1% off'), findsOneWidget);
     void expectStartingTrack(Type section) {
       for (var index = 1; index <= 12; index++) {
         expect(
@@ -151,7 +153,7 @@ void main() {
     }
 
     expectStartingTrack(PassportSpendRewards);
-    expect(find.text('0 of 12 visits'), findsOneWidget);
+    expect(find.text('0 months in your streak'), findsOneWidget);
     expectStartingTrack(PassportLoyaltyStreak);
     expect(find.widgetWithText(FilledButton, 'Pay Bill'), findsOneWidget);
     expect(find.text('Reach Silver'), findsOneWidget);
@@ -240,27 +242,26 @@ void main() {
       clock: () => _start,
     );
     addTearDown(model.dispose);
-    Color cardColor(Type card) {
+    Gradient cardGradient(Type card) {
       final box = tester.widget<DecoratedBox>(
         find.descendant(
           of: find.byType(card),
-          matching: find.byType(DecoratedBox),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).gradient != null,
+          ),
         ),
       );
-      return (box.decoration as BoxDecoration).gradient!.colors.first;
+      return (box.decoration as BoxDecoration).gradient!;
     }
 
-    for (final (spending, name, goal, currentColor, goalColor) in [
-      (0, 'BRONZE', 'Reach Silver', 0xFFF3DBC6, 0xFFDCE3ED),
-      (2500000, 'SILVER', 'Reach Gold', 0xFFDCE3ED, 0xFFF4E6BB),
-      (5000000, 'GOLD', 'Reach Platinum', 0xFFF4E6BB, 0xFFDFE3EC),
-      (
-        6000000,
-        'PLATINUM',
-        'Reach the full Platinum discount',
-        0xFFDFE3EC,
-        0xFFDFE3EC,
-      ),
+    for (final (spending, name, goal, currentTier, goalTier) in [
+      (0, 'BRONZE', 'Reach Silver', 0, 1),
+      (2500000, 'SILVER', 'Reach Gold', 1, 2),
+      (5000000, 'GOLD', 'Reach Platinum', 2, 3),
+      (6000000, 'PLATINUM', 'Reach the full Platinum discount', 3, 3),
     ]) {
       final member = _member(
         name,
@@ -277,66 +278,80 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('BETA · $name'), findsOneWidget);
       expect(find.text(goal), findsOneWidget);
-      expect(cardColor(PassportDiscountSummary), Color(currentColor));
-      expect(cardColor(PassportNextOpportunity), Color(goalColor));
+      expect(
+        cardGradient(PassportDiscountSummary),
+        customerTierStyles[currentTier].gradient,
+      );
+      expect(
+        cardGradient(PassportNextOpportunity),
+        customerTierStyles[goalTier].gradient,
+      );
+      expect(
+        tester.widget<Text>(find.text('BETA · $name')).style?.color,
+        customerInk,
+      );
+      expect(tester.widget<Text>(find.text(goal)).style?.color, customerInk);
     }
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a saved monthly visit shows green status and the next date', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 1320);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final member = _member(
-      'b',
-      'Beta',
-      spending: 5300000,
-      level: 4,
-      lastVisit: 3.0,
-    );
-    final model = CustomerViewModel(
-      uid: 'customer',
-      repository: _Repository(),
-      clock: () => DateTime.utc(2026, 5, 15, 10),
-    )..memberships = [member];
-    addTearDown(model.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ActiveMembershipScreen(model: model, membership: member),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final label = find.text('Monthly visit complete');
-    expect(tester.widget<Text>(label).style?.color, customerSuccess);
-    final context = tester.element(label);
-    final nextDate = dateLabel(context, DateTime.utc(2026, 5, 31, 10));
-    expect(
-      find.textContaining('Next eligible visit · $nextDate'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('Miss this month'), findsNothing);
-    expect(find.text('NEXT GOAL'), findsOneWidget);
-    for (final (section, completed) in [
-      (PassportSpendRewards, 10),
-      (PassportLoyaltyStreak, 4),
-    ]) {
-      final track = find.byType(section);
-      expect(
-        find.descendant(of: track, matching: find.byIcon(Icons.check_rounded)),
-        findsNWidgets(completed),
+  testWidgets(
+    'a saved monthly visit uses the app palette and shows the next date',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1320);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final member = _member(
+        'b',
+        'Beta',
+        spending: 5300000,
+        level: 4,
+        lastVisit: 3.0,
       );
-      expect(
-        find.descendant(
-          of: track,
-          matching: find.bySemanticsLabel('Checkpoint $completed, Completed'),
+      final model = CustomerViewModel(
+        uid: 'customer',
+        repository: _Repository(),
+        clock: () => DateTime.utc(2026, 5, 15, 10),
+      )..memberships = [member];
+      addTearDown(model.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ActiveMembershipScreen(model: model, membership: member),
         ),
-        findsOneWidget,
       );
-    }
-  });
+      await tester.pumpAndSettle();
+      final streak = find.text('4 months in your streak');
+      expect(streak, findsOneWidget);
+      final context = tester.element(streak);
+      final nextDate = MaterialLocalizations.of(context)
+          .formatShortMonthDay(DateTime.utc(2026, 5, 31, 10).toLocal());
+      final label = find.text('Next bill counts from $nextDate');
+      expect(tester.widget<Text>(label).style?.color, customerAction);
+      expect(find.textContaining('Miss this month'), findsNothing);
+      expect(find.text('NEXT GOAL'), findsOneWidget);
+      for (final (section, completed) in [
+        (PassportSpendRewards, 10),
+        (PassportLoyaltyStreak, 4),
+      ]) {
+        final track = find.byType(section);
+        expect(
+          find.descendant(
+            of: track,
+            matching: find.byIcon(Icons.check_rounded),
+          ),
+          findsNWidgets(completed),
+        );
+        expect(
+          find.descendant(
+            of: track,
+            matching: find.bySemanticsLabel('Checkpoint $completed, Completed'),
+          ),
+          findsOneWidget,
+        );
+      }
+    },
+  );
 
   test('spending position moves between exact reward thresholds', () {
     final progress = _progress(_member('a', 'Alpha'), _start);
@@ -521,12 +536,14 @@ void main() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 
-      final activity = find.text('Reward Activity');
+      final activity = find.text('Bill & Reward History');
       await reveal(activity);
       await tester.tap(activity);
       await tester.pumpAndSettle();
       await reveal(find.text('Saved ₹73'));
       expect(find.text('Saved ₹73'), findsOneWidget);
+      await reveal(find.text('Verified bill · ₹1 paid'));
+      expect(find.text('Verified bill · ₹1 paid'), findsOneWidget);
       for (final savings in [98, 87, 76, 65, 54]) {
         expect(find.text('Saved ₹$savings'), findsNothing);
       }
@@ -572,7 +589,7 @@ void main() {
       final after = progress();
       expect(during, greaterThan(before));
       expect(after, greaterThan(during));
-      expect(after, closeTo(2.75 / 12, .0001));
+      expect(after, closeTo(2.75 / 3, .0001));
       expect(find.text('Pay Bill'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -615,7 +632,10 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(maximum, findsOneWidget);
-    expect(find.text('No further eligible visits'), findsOneWidget);
+    expect(
+      find.text('No more monthly streak credits available'),
+      findsOneWidget,
+    );
 
     await tester.pumpWidget(
       MaterialApp(

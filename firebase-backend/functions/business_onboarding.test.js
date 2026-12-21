@@ -91,6 +91,24 @@ test("business name is the only required registration field", () => {
   assert.equal("ownerUid" in parsed, false);
 });
 
+test("business registrations store the current category labels", () => {
+  for (const [input, expected] of [
+    [" Cafés ", "Food & Dining"],
+    ["Dining", "Food & Dining"],
+    ["Shopping", "Retail & Shopping"],
+    ["Retail and Shopping", "Retail & Shopping"],
+    ["Wellness", "Health & Wellness"],
+    ["Movies & Entertainment", "Movies & Entertainment"],
+    ["", ""],
+  ]) {
+    assert.equal(parseBusinessRegistration({...validRegistration, category: input}).category, expected);
+  }
+  assert.throws(
+    () => parseBusinessRegistration({...validRegistration, category: "Unsupported"}),
+    {code: "invalid-argument"},
+  );
+});
+
 test("business registration validates contact and GSTIN values when provided", () => {
   assert.throws(
     () => parseBusinessRegistration({...validRegistration, businessEmail: "bad"}),
