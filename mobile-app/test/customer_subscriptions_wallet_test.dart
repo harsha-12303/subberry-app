@@ -3,6 +3,7 @@ import 'package:customer_business_portal/customer/data/customer_experience_repos
 import 'package:customer_business_portal/customer/models/customer_membership.dart';
 import 'package:customer_business_portal/customer/screens/customer_subscriptions_wallet.dart';
 import 'package:customer_business_portal/customer/screens/customer_wallet_card.dart';
+import 'package:customer_business_portal/customer/screens/customer_tier_style.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -217,7 +218,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('wallet reflects each stored tier colour when it changes', (
+  testWidgets('wallet reflects each stored tier gradient when it changes', (
     tester,
   ) async {
     final now = DateTime(2026, 1, 1);
@@ -238,11 +239,11 @@ void main() {
         ),
       ),
     );
-    for (final (tier, color) in [
-      ('bronze', const Color(0xffebd0b6)),
-      ('silver', const Color(0xffd7dfe8)),
-      ('gold', const Color(0xffebd397)),
-      ('platinum', const Color(0xffd2dae0)),
+    for (final (tier, index) in [
+      ('bronze', 0),
+      ('silver', 1),
+      ('gold', 2),
+      ('platinum', 3),
     ]) {
       model.memberships = [
         _membership(
@@ -264,7 +265,10 @@ void main() {
             )
             .first,
       );
-      expect((card.decoration! as BoxDecoration).color, color);
+      expect(
+        (card.decoration! as BoxDecoration).gradient,
+        customerTierStyles[index].gradient,
+      );
     }
   });
 }

@@ -9,6 +9,7 @@ const {getStorage} = require("firebase-admin/storage");
 const {HttpsError, onCall} = require("firebase-functions/v2/https");
 const {traceRegistration} = require("./workflow_diagnostics");
 const {recordVerificationNotice} = require("./verification_notices");
+const {normalizeBusinessCategory, parseBusinessCategory} = require("./business_categories");
 const {
   isAcceptedDocumentName, isKycUploadKind, validateKycDocument, validateKycDocuments,
   saveKycDocuments,
@@ -143,7 +144,7 @@ function parseBusinessRegistration(data) {
     throw new HttpsError("invalid-argument", "Business details are required.");
   }
   const businessName = registrationField(data, "businessName", 120);
-  const category = registrationField(data, "category", 80, false);
+  const category = parseBusinessCategory(registrationField(data, "category", 80, false));
   const description = registrationField(data, "description", 1200, false);
   const businessRegistrationId = registrationField(
     data, "businessRegistrationId", 120, Object.hasOwn(data, "businessRegistrationId"),
@@ -1199,6 +1200,7 @@ async function registerBusinessApplication(request) {
         email: ownerEmail ?? legacyRegistration.get("email") ?? registration.contactEmail,
       } : {}),
       businessName: registration.name,
+      category: registration.category,
       businessId: businessRef.id,
       userId: FieldValue.delete(),
       ...(details.pan ? {pan: details.pan} : {}),
@@ -1371,6 +1373,7 @@ async function reviewBusinessApplication(request) {
         throw new HttpsError("failed-precondition", "Reload the latest business edit request.");
       }
       const paths = [];
+      const category = normalizeBusinessCategory(edit.publicFields.category) ?? "More";
       if (approved) {
         const kycRef = db.collection(collections.businessKyc).doc(businessId);
         const draftRef = db.collection(collections.businessApplicationDrafts).doc(ownerUid);
@@ -1385,7 +1388,8 @@ async function reviewBusinessApplication(request) {
           kycDetails: {...kycSnapshot.get("kycDetails"), ...edit.kycDetails, businessId},
         };
         transaction.set(kycRef, kycFields, {mergeFields: Object.keys(kycFields)});
-        transaction.set(db.collection(collections.businessDetails).doc(businessId), businessDetailsData(businessId, edit.details));
+        transaction.set(db.collection(collections.businessDetails).doc(businessId),
+          businessDetailsData(businessId, {...edit.details, category}));
         transaction.set(businessRef.collection(collections.privateBusinessRecords).doc(documentPaths.businessApplication), {
           businessId,
           ownerUid,
@@ -1398,6 +1402,7 @@ async function reviewBusinessApplication(request) {
         }, {merge: true});
         transaction.set(db.collection(collections.businessRegistrations).doc(businessId), {
           businessName: edit.details.name,
+          category,
           ...(edit.details.pan ? {pan: edit.details.pan} : {}),
         }, {merge: true});
         if (draft.exists && edit.draftUpdatedAt && draft.updateTime?.isEqual(edit.draftUpdatedAt)) {
@@ -1411,7 +1416,7 @@ async function reviewBusinessApplication(request) {
         paths.push(...edit.documents.map(({path}) => path), edit.publicFields.logoPath);
       }
       transaction.update(businessRef, {
-        ...(approved ? edit.publicFields : {}),
+        ...(approved ? {...edit.publicFields, category} : {}),
         profileEditStatus: approved ? FieldValue.delete() : decision,
         updatedAt: FieldValue.serverTimestamp(),
       });

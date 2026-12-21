@@ -236,15 +236,20 @@ test("bill quotes use the current membership without a business UPI ID", async (
 });
 
 test("a captured bill records the payment and savings without activating another membership", async (t) => {
+  const plan = {...checkout.plan, startingDiscount: 0,
+    rewardTerms: {version: 1, totalValueWeight: 60, annualSpendingTargetPaise: 120000}};
   const billCheckout = {
     ...checkout,
+    plan,
     testMode: false,
     membershipId: "active-membership",
     bill: {amountPaise: 30900, discountPaise: 1000, payablePaise: 29900, eligible: true},
   };
   const {db, records, ref} = checkoutTransaction(billCheckout);
   records.set("customerMemberships/active-membership", {status: "active", paidAmountPaise: 100,
-    customerId: checkout.customerId, businessId: checkout.businessId, plan: checkout.plan});
+    customerId: checkout.customerId, businessId: checkout.businessId, plan,
+    subscriptionDate: Timestamp.fromMillis(Date.now() - 86400000),
+    expiryDate: Timestamp.fromMillis(Date.now() + 86400000)});
   t.mock.method(globalThis, "fetch", async () => Response.json({items: [payment]}));
   const result = await reconcile(db, config, ref, billCheckout);
   assert.equal(result.status, "succeeded");
@@ -254,8 +259,13 @@ test("a captured bill records the payment and savings without activating another
   assert.equal(records.get("customerMemberships/active-membership").totalSavingsPaise, 1000);
   assert.equal(records.get("transactions/subberry_checkout1").finalAmountPaise, 29900);
   assert.equal(records.get("transactions/subberry_checkout1").planId, "annual");
+  assert.deepEqual(result.rewardProgress, {spendPaise: 29900, visit: "counted",
+    discountBefore: 0, discountAfter: 8 / 3});
+  assert.deepEqual(records.get("transactions/subberry_checkout1").rewardProgress, result.rewardProgress);
   assert.equal(records.has("customerMemberships/checkout1"), false);
-  assert.equal((await reconcile(db, config, ref, billCheckout)).status, "succeeded");
+  const replay = await reconcile(db, config, ref, billCheckout);
+  assert.equal(replay.status, "succeeded");
+  assert.deepEqual(replay.rewardProgress, result.rewardProgress);
   assert.equal([...records.keys()].filter((path) => path.startsWith("transactions/")).length, 1);
 });
 
@@ -401,6 +411,26 @@ test("verified legacy tier bills advance discounts and replay missed visits and 
   assert.equal(summarizeBills(membership, [paid(1, {bill: {eligible: false, discountPaise: 0}})]).loyaltyProgress, 0);
 });
 
+test("saved calendar streaks replay below-minimum payments before a new bill", async () => {
+  const {db, records} = checkoutTransaction();
+  const membership = {
+    plan: {minimumBillPaise: 50000, rewardTerms: {version: 1, totalValueWeight: 0,
+      annualSpendingTargetPaise: 6000000}},
+    subscriptionDate: Timestamp.fromMillis(Date.UTC(2026, 0, 1)),
+    expiryDate: Timestamp.fromMillis(Date.UTC(2027, 0, 1)),
+    loyaltyCalendarMonths: true, loyaltyLevel: 0, lastLoyaltyVisitMonth: -1, completedVisits: 0,
+  };
+  records.set("customerMembershipPayments/below-minimum", {
+    membershipId: "calendar-member", testMode: false, status: "succeeded", amountPaise: 20000,
+    paidAt: Timestamp.fromMillis(Date.UTC(2026, 0, 2)), bill: {eligible: false, discountPaise: 0},
+  });
+  const current = await db.runTransaction((reader) => currentBillMembership(reader, db, "calendar-member", membership));
+  assert.equal(current.loyaltyLevel, 1);
+  assert.equal(current.lastLoyaltyVisitMonth, 0);
+  assert.equal(current.totalSavingsPaise, 0);
+  assert.equal(current.loyaltyCountsAllPaidBills, true);
+});
+
 test("processed bill refunds update the ledger and membership once across retries", async (t) => {
   const billCheckout = {...checkout, testMode: false, status: "succeeded", paymentId: payment.id,
     verifiedAt: Timestamp.now(), membershipId: "active-membership",
@@ -416,6 +446,7 @@ test("processed bill refunds update the ledger and membership once across retrie
   await applyRefund(db, config, ref, billCheckout, payment.id);
   const bill = records.get("transactions/subberry_checkout1");
   assert.equal(bill.status, "refunded");
+  assert.equal(bill.rewardProgress.visit, "refunded");
   assert.equal(bill.refunds.length, 1);
   assert.equal(bill.amountRefundedPaise, payment.amount);
   assert.equal(records.get("customerMemberships/active-membership").totalSavingsPaise, 0);

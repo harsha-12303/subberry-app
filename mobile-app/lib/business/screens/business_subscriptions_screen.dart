@@ -3545,8 +3545,7 @@ class _LoyaltyJourneyPath extends CustomPainter {
 enum _MembershipSectionInfo {
   discountRules(
     'Discount rules',
-    'A bill must meet the minimum purchase amount for the member to receive a '
-        'discount and for the visit to count toward their Loyalty Streak.',
+    'A bill must meet the minimum purchase amount to receive a discount.',
   ),
   rewardDistribution(
     'Reward distribution',
@@ -3562,9 +3561,9 @@ enum _MembershipSectionInfo {
   ),
   loyaltyStreak(
     loyaltyStreakLabel,
-    'Membership months are measured from the date the member joined. The first '
-    'eligible visit in each calendar month (India time) earns one level. Extra visits '
-    'count toward Spend Rewards only. A missed month drops the streak by one '
+    'The first bill paid through Subberry each calendar month (India time) '
+    'earns one level. Additional payments count toward Spend Rewards. '
+    'A missed month drops the streak by one '
     'level, with a minimum of level 0.',
   );
 
@@ -3639,12 +3638,17 @@ class _LoyaltyStreakRules extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _rule(context, 'Visit once a month', '+1 level', SubberryColors.success),
+      _rule(
+        context,
+        'Pay a bill each month',
+        '+1 level',
+        SubberryColors.success,
+      ),
       const SizedBox(height: 4),
       _rule(context, 'Miss a month', '−1 level', SubberryColors.error),
       const SizedBox(height: 5),
       Text(
-        'Eligible visits only',
+        'Any bill amount counts',
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: SubberryColors.muted),
       ),
@@ -3760,7 +3764,7 @@ class _RewardPlanPreviewState extends State<_RewardPlanPreview> {
                 ),
                 const BusinessDetailRow(
                   'Monthly visit requirement',
-                  '1 eligible visit',
+                  '1 paid bill',
                 ),
               ],
             ),

@@ -9,6 +9,7 @@ import '../../loading_ui.dart';
 import '../../accounts.dart';
 import '../customer_view_model.dart';
 import '../models/customer_business.dart';
+import '../models/customer_discount_progress.dart';
 import '../models/customer_membership.dart';
 import 'customer_components.dart';
 import 'customer_membership_screens.dart';
@@ -83,6 +84,7 @@ class _CustomerMembershipCheckoutScreenState
   final _cardExpiry = TextEditingController();
   final _cardCvv = TextEditingController();
   MembershipCheckout? _checkout;
+  Future<CustomerMembership?>? _verifiedBillMembership;
   _PaymentMethod _method = _PaymentMethod.upi;
   bool _methodOpen = false;
   Map<String, String> _banks = {};
@@ -197,10 +199,29 @@ class _CustomerMembershipCheckoutScreenState
 
   Future<void> _showCheckout(MembershipCheckout checkout) async {
     if (!mounted) return;
+    final isNewReceipt =
+        widget.billMembership != null &&
+        checkout.status == MembershipCheckoutStatus.succeeded &&
+        _checkout?.status != MembershipCheckoutStatus.succeeded;
     setState(() {
       _checkout = checkout;
       _needsStatusCheck = false;
+      if (isNewReceipt &&
+          checkout.rewardProgress?.unlockedDiscount == false &&
+          checkout.membershipId.isNotEmpty) {
+        _verifiedBillMembership = widget.model
+            .loadMembership(checkout.membershipId)
+            .then<CustomerMembership?>(
+              (record) => record,
+              onError: (Object _) => null,
+            );
+      }
     });
+    if (isNewReceipt) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      });
+    }
     if (checkout.status != MembershipCheckoutStatus.succeeded) return;
     if (widget.billMembership != null) return;
     if (checkout.membershipId.isEmpty) return;
@@ -807,17 +828,16 @@ class _CustomerMembershipCheckoutScreenState
                 child: CustomerPageBody(
                   controller: _scroll,
                   children: [
-                    if (widget.billEntry case final entry?)
+                    if (widget.billEntry case final entry? when !billPaid)
                       entry(
                         context,
                         checkout?.bill,
                         _busy ||
                             _loadingMethod ||
                             _needsStatusCheck ||
-                            billPaid ||
                             checkout?.status ==
                                 MembershipCheckoutStatus.pending,
-                        billPaid,
+                        false,
                       ),
                     if (bill == null) ...[
                       MembershipBanner(
@@ -841,7 +861,7 @@ class _CustomerMembershipCheckoutScreenState
                         ),
                       ),
                     ],
-                    if (testMode) ...[
+                    if (testMode && !billPaid) ...[
                       const SizedBox(height: 12),
                       const CustomerMessage(
                         icon: Icons.info_outline,
@@ -926,6 +946,12 @@ class _CustomerMembershipCheckoutScreenState
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      _BillRewardsReceipt(
+                        checkout: checkout,
+                        membership: _verifiedBillMembership,
+                        now: widget.model.now,
+                      ),
                     ],
                     if (_supported &&
                         (payable || _choosingDuringPreparation)) ...[
@@ -973,6 +999,92 @@ class _CustomerMembershipCheckoutScreenState
                   ? _pay
                   : null,
             ),
+    );
+  }
+}
+
+class _BillRewardsReceipt extends StatelessWidget {
+  const _BillRewardsReceipt({
+    required this.checkout,
+    required this.membership,
+    required this.now,
+  });
+
+  final MembershipCheckout checkout;
+  final Future<CustomerMembership?>? membership;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = checkout.rewardProgress;
+    final minimum = checkout.plan.minimumBillPaise;
+    final visit = switch (progress?.visit) {
+      'counted' => 'This bill payment counted toward your streak.',
+      'belowMinimum' when checkout.plan.rewards != null => null,
+      'belowMinimum' when minimum > 0 =>
+        'This bill was below the ${membershipAmountLabel(minimum)} plan minimum.',
+      'belowMinimum' => 'This bill did not qualify for visit credit.',
+      'alreadyCounted' =>
+        'Your first bill payment for this month already counted.',
+      'maximumReached' => 'Your streak was already at its maximum level.',
+      'outsideMembership' =>
+        'This bill was paid outside the membership period.',
+      'refunded' => 'A fully refunded bill earns no streak credit.',
+      _ => null,
+    };
+
+    return CustomerCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          const CustomerHeader('Rewards from this bill', section: true),
+          if (progress?.spendPaise case final spend?)
+            CustomerLabelValue(
+              'Spend Rewards credited',
+              membershipAmountLabel(spend),
+            ),
+          if (visit != null) Text(visit),
+          if (progress?.unlockedDiscount == true) ...[
+            CustomerLabelValue(
+              'New total discount',
+              discountLabel(progress!.discountAfter!),
+            ),
+            const Text('Available on future eligible bills.'),
+          ] else if (membership != null)
+            FutureBuilder<CustomerMembership?>(
+              future: membership,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const LinearProgressIndicator(
+                    semanticsLabel: 'Loading membership progress',
+                  );
+                }
+                final record = snapshot.data;
+                final goal = record == null
+                    ? null
+                    : nextCustomerDiscount(record, now);
+                if (goal == null) {
+                  return const Text(
+                    'See your Membership Passport for current progress.',
+                  );
+                }
+                final action = goal.availableAt?.isAfter(now) ?? false
+                    ? 'Pay a bill when your next streak month begins'
+                    : customerDiscountGoalAction(goal);
+                return Text(
+                  '$action to reach ${discountLabel(goal.discount)}.',
+                );
+              },
+            )
+          else
+            Text(
+              checkout.testMode
+                  ? 'Test payments do not earn rewards.'
+                  : 'See your Membership Passport for current progress.',
+            ),
+        ],
+      ),
     );
   }
 }

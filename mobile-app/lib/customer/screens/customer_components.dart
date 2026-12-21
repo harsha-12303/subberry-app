@@ -6,6 +6,7 @@ import '../../membership_reward_presentation.dart';
 import '../../subberry_tab_navigation.dart';
 import '../../subberry_theme.dart';
 import '../models/customer_business.dart';
+import '../models/customer_discount_progress.dart';
 import '../models/customer_membership.dart';
 
 const customerInk = SubberryPalette.navy;
@@ -108,6 +109,7 @@ class CustomerCard extends StatelessWidget {
     this.onTap,
     this.padding = const EdgeInsets.all(14),
     this.color = Colors.white,
+    this.gradient,
     this.elevation = 0,
     this.radius = customerRadius,
   });
@@ -116,28 +118,35 @@ class CustomerCard extends StatelessWidget {
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
   final Color color;
+  final Gradient? gradient;
   final double elevation;
   final double radius;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    color: color,
-    elevation: elevation,
-    shadowColor: customerInk.withValues(alpha: .10),
-    surfaceTintColor: Colors.transparent,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(radius),
-      side: const BorderSide(color: customerLine),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: onTap == null
-        ? Padding(padding: padding, child: child)
-        : InkWell(
-            onTap: onTap,
-            child: Padding(padding: padding, child: child),
-          ),
-  );
+  Widget build(BuildContext context) {
+    final content = Padding(padding: padding, child: child);
+    final body = onTap == null
+        ? content
+        : InkWell(onTap: onTap, child: content);
+    return Card(
+      margin: EdgeInsets.zero,
+      color: color,
+      elevation: elevation,
+      shadowColor: customerInk.withValues(alpha: .10),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: const BorderSide(color: customerLine),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: gradient == null
+          ? body
+          : Ink(
+              decoration: BoxDecoration(gradient: gradient),
+              child: body,
+            ),
+    );
+  }
 }
 
 class CustomerAvatar extends StatelessWidget {
@@ -364,37 +373,44 @@ class CustomerSearchField extends StatelessWidget {
   final Widget? suffix;
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    onChanged: onChanged,
-    textInputAction: TextInputAction.search,
-    style: Theme.of(context).textTheme.bodyMedium,
-    decoration: InputDecoration(
-      hintText: hint,
-      prefixIcon: const Icon(
-        Icons.search_rounded,
-        size: 20,
-        color: customerMuted,
+  Widget build(BuildContext context) {
+    final clear = onClear == null
+        ? null
+        : IconButton(
+            tooltip: 'Clear search',
+            onPressed: onClear,
+            icon: const Icon(Icons.close_rounded, size: 18),
+          );
+    return TextField(
+      controller: controller,
+      onChanged: onChanged,
+      textInputAction: TextInputAction.search,
+      style: Theme.of(context).textTheme.bodyMedium,
+      decoration: InputDecoration(
+        hintText: hint,
+        prefixIcon: const Icon(
+          Icons.search_rounded,
+          size: 20,
+          color: customerMuted,
+        ),
+        enabledBorder: const OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(30)),
+          borderSide: BorderSide(color: customerLine),
+        ),
+        focusedBorder: const OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(30)),
+          borderSide: BorderSide(color: customerInk),
+        ),
+        suffixIcon: switch ((clear, suffix)) {
+          (final clear?, final suffix?) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [clear, suffix],
+          ),
+          _ => clear ?? suffix,
+        },
       ),
-      enabledBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(30)),
-        borderSide: BorderSide(color: customerLine),
-      ),
-      focusedBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(30)),
-        borderSide: BorderSide(color: customerInk),
-      ),
-      suffixIcon:
-          suffix ??
-          (onClear == null
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  onPressed: onClear,
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                )),
-    ),
-  );
+    );
+  }
 }
 
 class CustomerChoice<T> extends StatelessWidget {
@@ -535,12 +551,15 @@ class CustomerBusinessCard extends StatelessWidget {
     required this.onTap,
     this.compact = false,
     this.hasActiveMembership = false,
+    this.membershipKnown = true,
+    this.nextReward,
   });
 
   final CustomerBusiness business;
   final VoidCallback onTap;
   final bool compact;
-  final bool hasActiveMembership;
+  final bool hasActiveMembership, membershipKnown;
+  final String? nextReward;
 
   @override
   Widget build(BuildContext context) {
@@ -548,8 +567,9 @@ class CustomerBusinessCard extends StatelessWidget {
     final logo = CustomerAvatar(
       size: compact ? 34 : 42,
       url: business.logo,
-      icon: customerCategoryIcon(business.category),
+      icon: customerCategoryIcon(business.categoryName),
     );
+    const detailStyle = TextStyle(color: customerMuted, fontSize: 12);
     final identity = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 3,
@@ -562,17 +582,34 @@ class CustomerBusinessCard extends StatelessWidget {
         ),
         if (business.category.isNotEmpty)
           Text(
-            business.category,
+            business.categoryName,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: customerMuted, fontSize: 11),
           ),
-        if (hasActiveMembership) const CustomerActiveMembershipBadge(),
+        if (hasActiveMembership) ...[
+          const CustomerActiveMembershipBadge(),
+          if (nextReward case final reward?) Text(reward, style: detailStyle),
+        ] else if (membershipKnown && plan != null)
+          Text.rich(
+            TextSpan(
+              style: detailStyle,
+              children: [
+                TextSpan(
+                  text: customerPlanPrice(plan, grouped: true),
+                  style: const TextStyle(
+                    color: customerInk,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const TextSpan(text: ' · View rewards'),
+              ],
+            ),
+          )
+        else if (membershipKnown)
+          const Text('Membership unavailable', style: detailStyle),
       ],
     );
-    final fee = plan == null
-        ? 'Membership unavailable'
-        : customerPlanPrice(plan, grouped: true);
 
     return CustomerCard(
       onTap: onTap,
@@ -581,68 +618,14 @@ class CustomerBusinessCard extends StatelessWidget {
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 7,
-              children: [
-                Row(
-                  children: [
-                    logo,
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        fee,
-                        textAlign: TextAlign.end,
-                        style: const TextStyle(
-                          color: customerInk,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                identity,
-              ],
+              children: [logo, identity],
             )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
+          : Row(
+              spacing: 9,
               children: [
-                Row(
-                  children: [
-                    logo,
-                    const SizedBox(width: 9),
-                    Expanded(child: identity),
-                    const Icon(Icons.chevron_right_rounded, size: 18),
-                  ],
-                ),
-                if (plan != null)
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        fee,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                        ),
-                      ),
-                      Text(
-                        'Minimum purchase ${membershipAmountLabel(plan.minimumBillPaise)}',
-                        style: const TextStyle(
-                          color: customerMuted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                Text(
-                  plan == null ? 'View Business' : 'View Membership',
-                  style: const TextStyle(
-                    color: customerInk,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                logo,
+                Expanded(child: identity),
+                const Icon(Icons.chevron_right_rounded, size: 18),
               ],
             ),
     );
@@ -698,6 +681,13 @@ String customerPlanPrice(CustomerPlan plan, {bool grouped = false}) {
     final validity => '$fee / $validity',
   };
 }
+
+String customerDiscountGoalAction(CustomerDiscountGoal goal) =>
+    goal.spendPaise > 0
+    ? 'Spend ${membershipAmountLabel(goal.spendPaise)} more'
+    : goal.availableAt != null
+    ? 'Pay your first bill this month'
+    : 'Make ${goal.visits} more qualifying ${goal.visits == 1 ? 'visit' : 'visits'}';
 
 class CustomerSheet extends StatelessWidget {
   const CustomerSheet({super.key, required this.title, required this.children});

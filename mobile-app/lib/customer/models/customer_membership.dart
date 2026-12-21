@@ -285,12 +285,14 @@ class CustomerBillPayment {
       paidAt = dateValue(data['createdAt']),
       amountPaise = intValue(data['finalAmountPaise']),
       refundedAmountPaise = intValue(data['amountRefundedPaise']),
-      savingsPaise = intValue(data['discountPaise']);
+      savingsPaise = intValue(data['discountPaise']),
+      rewardProgress = BillRewardProgress.read(data['rewardProgress']);
 
   final String membershipId, businessId, businessName;
   final bool verified;
   final DateTime? paidAt;
   final int amountPaise, refundedAmountPaise, savingsPaise;
+  final BillRewardProgress? rewardProgress;
 }
 
 class CustomerNotice {
@@ -325,6 +327,7 @@ class MembershipCheckout {
       bill = data['bill'] is Map
           ? billQuoteFromMap(objectMap(data['bill']))
           : null,
+      rewardProgress = BillRewardProgress.read(data['rewardProgress']),
       plan = CustomerPlan.fromMap(objectMap(data['plan'])),
       status = MembershipCheckoutStatus.values.byName(data['status'] as String);
 
@@ -332,8 +335,31 @@ class MembershipCheckout {
   final int amountPaise, refundedAmountPaise;
   final bool testMode, supportsDirectUpi;
   final CustomerBillQuote? bill;
+  final BillRewardProgress? rewardProgress;
   final CustomerPlan plan;
   final MembershipCheckoutStatus status;
+}
+
+class BillRewardProgress {
+  static BillRewardProgress? read(Object? value) =>
+      value is Map ? BillRewardProgress.fromMap(objectMap(value)) : null;
+
+  BillRewardProgress.fromMap(Map<String, dynamic> data)
+    : spendPaise = data['spendPaise'] is num
+          ? intValue(data['spendPaise'])
+          : null,
+      visit = textValue(data['visit']),
+      discountBefore = (data['discountBefore'] as num?)?.toDouble(),
+      discountAfter = (data['discountAfter'] as num?)?.toDouble();
+
+  final int? spendPaise;
+  final String visit;
+  final double? discountBefore, discountAfter;
+
+  bool get unlockedDiscount =>
+      discountBefore != null &&
+      discountAfter != null &&
+      discountAfter! > discountBefore!;
 }
 
 typedef MembershipPaymentCallback = ({

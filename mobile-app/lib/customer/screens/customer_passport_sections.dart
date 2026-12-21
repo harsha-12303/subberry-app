@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/membership_rewards.dart';
-import '../../membership_reward_presentation.dart';
+import '../../membership_reward_presentation.dart' show spendRewardsLabel;
 import '../models/customer_membership.dart';
 import '../models/customer_passport_progress.dart';
 import 'customer_components.dart';
+import 'customer_tier_style.dart';
 import 'customer_wallet_card.dart';
 
 const _steps = MembershipRewards.steps;
@@ -16,7 +17,7 @@ const _label = TextStyle(
 );
 const _headline = TextStyle(
   color: customerInk,
-  fontSize: 22,
+  fontSize: 18,
   fontWeight: FontWeight.w800,
   height: 1.15,
 );
@@ -40,23 +41,29 @@ class PassportDiscountSummary extends StatelessWidget {
     return _PassportCard(
       tier: tier,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
+        spacing: 7,
         children: [
-          Text(
-            '${membership.businessName} · ${passportTierNames[tier]}'
+          _PassportPill(
+            label: '${membership.businessName} · ${passportTierNames[tier]}'
                 .toUpperCase(),
-            style: _label.copyWith(color: passportTierMetals[tier]),
+            color: customerInk,
+            surface: Colors.white.withValues(alpha: .38),
           ),
           Text(
             discountLabel(membership.discountAt(now)),
-            style: _headline.copyWith(fontSize: 44, height: 1.05),
+            style: _headline.copyWith(
+              color: customerInk,
+              fontSize: 46,
+              height: 1.05,
+            ),
           ),
           Text(
             expiry == null
                 ? caption
-                : '$caption · valid until ${dateLabel(context, expiry)}',
-            style: _caption,
+                : '$caption · expires ${dateLabel(context, expiry)}',
+            style: _caption.copyWith(color: customerInk),
           ),
         ],
       ),
@@ -96,7 +103,7 @@ class PassportSpendRewards extends StatelessWidget {
               const SizedBox(height: 8),
               CustomerLabelValue('Status', status),
               CustomerLabelValue(
-                'Required eligible spend',
+                'Required verified spend',
                 moneyLabel(requiredSpend),
               ),
               CustomerLabelValue(
@@ -112,6 +119,9 @@ class PassportSpendRewards extends StatelessWidget {
               CustomerLabelValue(
                 'Total spend contribution',
                 discountLabel(rewards.discount(checkpoint, 0)),
+              ),
+              const Text(
+                'An unlocked discount applies to future eligible bills.',
               ),
               const SizedBox(height: 8),
               TextButton(
@@ -138,28 +148,29 @@ class PassportSpendRewards extends StatelessWidget {
         progress.membership.isActiveAt(progress.now) && progress.month != null;
     final next = progress.nextSpendLevel;
     final spent = passportMoneyLabel(context, progress.spending);
-    final target = passportMoneyLabel(
-      context,
-      progress.rewards.annualSpendingTargetPaise,
-    );
+    final targetPaise = next == null
+        ? progress.rewards.annualSpendingTargetPaise
+        : progress.rewards.checkpointThreshold(next);
+    final target = passportMoneyLabel(context, targetPaise);
     final reward = discountLabel(progress.rewards.discount(1, 0));
     return _RewardCard(
       title: spendRewardsLabel,
-      trailing: '$spent of $target spent',
-      headline: '${progress.spendLevel} of $_steps rewards earned',
+      trailing: '$spent of $target',
+      headline: next == null
+          ? 'Spending goal reached'
+          : progress.rewards.totalValueWeight == 0
+          ? 'Earn discounts through your streak'
+          : !open
+          ? 'Spending rewards are closed'
+          : 'Spend ${passportMoneyLabel(context, progress.remainingSpend)} more for +$reward off',
       track: PassportCheckpointTrack(
-        label: 'Spend Rewards annual target',
-        position: progress.spendPosition,
+        label: 'Spend Rewards next milestone',
+        position: progress.spending / targetPaise,
         completed: progress.spendLevel,
         hasUpcoming: open,
         onCheckpoint: (checkpoint) =>
             _openCheckpoint(context, progress, checkpoint, open),
       ),
-      note: next == null
-          ? 'Annual spending target reached'
-          : !open
-          ? 'Spending rewards are closed'
-          : 'Next: spend ${passportMoneyLabel(context, progress.remainingSpend)} more for +$reward',
     );
   }
 }
@@ -168,65 +179,122 @@ class PassportLoyaltyStreak extends StatelessWidget {
   const PassportLoyaltyStreak({super.key, required this.progress});
   final CustomerPassportProgress? progress;
 
+  void _openCheckpoint(
+    BuildContext context,
+    CustomerPassportProgress progress,
+    int checkpoint,
+  ) {
+    final status = checkpoint <= progress.loyaltyLevel
+        ? 'Completed'
+        : progress.nextEligibleVisit != null &&
+              checkpoint == progress.loyaltyLevel + 1
+        ? 'Upcoming'
+        : 'Locked';
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              CustomerHeader('Streak milestone $checkpoint', section: true),
+              CustomerLabelValue('Status', status),
+              CustomerLabelValue('Required streak level', '$checkpoint'),
+              CustomerLabelValue(
+                'Total streak discount',
+                discountLabel(progress.rewards.discount(0, checkpoint)),
+              ),
+              Text(
+                progress.membership.loyaltyCalendarMonths
+                    ? 'One qualifying bill paid through Subberry counts each calendar month.'
+                    : 'One qualifying bill paid through Subberry counts each membership month.',
+              ),
+              if (progress.willLoseLoyalty)
+                const Text('Missing a month reduces your streak by one month.'),
+              if (progress.monthEnd case final end?)
+                Text(
+                  'Current month ends ${_dateTime(context, progress, end)}.',
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final progress = this.progress;
     if (progress == null) {
       return const _RewardCard(
-        title: loyaltyStreakLabel,
+        title: 'Monthly Streak',
         unavailable: 'No monthly checkpoints for this purchase.',
       );
     }
     final level = progress.loyaltyLevel;
     final end = progress.monthEnd;
     final nextVisit = progress.nextEligibleVisit;
-    final days = end == null
-        ? null
-        : (end.difference(progress.now).inMicroseconds /
-                  Duration.microsecondsPerDay)
-              .ceil();
     final visitComplete = end != null && progress.visitedThisMonth;
-    final timeLeft = days == null
-        ? ''
-        : ' · $days ${days == 1 ? 'day' : 'days'} left';
     return _RewardCard(
-      title: loyaltyStreakLabel,
+      title: 'Monthly Streak',
       trailing: '+${discountLabel(progress.loyaltyDiscount)}',
       highlightTrailing: true,
-      headline: '$level of $_steps visits',
+      headline: '$level ${level == 1 ? 'month' : 'months'} in your streak',
       track: PassportCheckpointTrack(
-        label: loyaltyStreakLabel,
+        label: 'Monthly Streak',
         position: level / _steps,
         completed: level,
         hasUpcoming: nextVisit != null,
+        showProgress: false,
+        onCheckpoint: (checkpoint) =>
+            _openCheckpoint(context, progress, checkpoint),
       ),
-      note: visitComplete
-          ? 'Monthly visit complete'
-          : level == _steps
+      note: level == _steps && !visitComplete
           ? 'Maximum loyalty level reached'
           : end == null
           ? 'Loyalty rewards are closed'
           : nextVisit == null
-          ? 'No further eligible visits'
-          : '${level == 0 ? '1 more visit to start' : '1 more visit to the next checkpoint'}$timeLeft',
+          ? 'No more monthly streak credits available'
+          : visitComplete
+          ? 'Next bill counts from ${_shortDate(context, progress, nextVisit)}'
+          : 'Pay a bill before ${_shortDate(context, progress, end)}',
       highlightNote: visitComplete,
-      detail: visitComplete
-          ? nextVisit == null
-                ? 'No further eligible visits'
-                : 'Next eligible visit · ${_localDateTime(context, nextVisit)}'
-          : progress.willLoseLoyalty
-          ? 'Miss this month and drop to level ${level - 1}.'
-          : null,
     );
   }
 
-  String _localDateTime(BuildContext context, DateTime date) {
-    final local = date.toLocal();
-    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+  DateTime _displayDate(CustomerPassportProgress progress, DateTime date) =>
+      progress.membership.loyaltyCalendarMonths
+      ? date.toUtc().add(const Duration(hours: 5, minutes: 30))
+      : date.toLocal();
+
+  String _shortDate(
+    BuildContext context,
+    CustomerPassportProgress progress,
+    DateTime date,
+  ) =>
+      MaterialLocalizations.of(context)
+          .formatShortMonthDay(_displayDate(progress, date));
+
+  String _dateTime(
+    BuildContext context,
+    CustomerPassportProgress progress,
+    DateTime date,
+  ) {
+    final local = _displayDate(progress, date);
+    final labels = MaterialLocalizations.of(context);
+    final time = labels.formatTimeOfDay(
       TimeOfDay.fromDateTime(local),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
-    return '${dateLabel(context, local)} at $time';
+    return '${labels.formatShortDate(local)} at $time${progress.membership.loyaltyCalendarMonths ? ' IST' : ''}';
   }
 }
 
@@ -274,42 +342,50 @@ class PassportNextOpportunity extends StatelessWidget {
     } else {
       final actions = [
         if (opportunity.spendPaise > 0)
-          'Spend ${passportMoneyLabel(context, opportunity.spendPaise)} more',
+          '${passportMoneyLabel(context, opportunity.spendPaise)} more to spend',
         if (opportunity.visits > 0)
-          '${opportunity.spendPaise > 0 ? 'complete' : 'Complete'} '
-              '${opportunity.visits} eligible monthly ${opportunity.visits == 1 ? 'visit' : 'visits'}',
+          '${opportunity.visits} more qualifying ${opportunity.visits == 1 ? 'month' : 'months'}',
       ];
-      detail =
-          '${actions.join(' and ')} to unlock ${discountLabel(opportunity.discount)} off';
+      detail = actions.join(' · ');
     }
     return _PassportCard(
-      color: customerInk,
       tier: goalTier,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 3,
+        spacing: 8,
         children: [
           Text(
             'NEXT GOAL',
             style: _label.copyWith(
-              color: goalTier == null
-                  ? customerAccent
-                  : passportTierMetals[goalTier],
+              color: goalTier == null ? customerMuted : customerInk,
             ),
           ),
-          Text(
-            title,
-            style: _headline.copyWith(
-              color: goalTier == null ? Colors.white : customerInk,
-              fontSize: 20,
+          Text(title, style: _headline.copyWith(fontSize: 20)),
+          if (opportunity != null)
+            Text(
+              '${discountLabel(opportunity.discount)} total discount',
+              style: _label.copyWith(color: customerInk),
             ),
-          ),
           Text(
             detail,
             style: _caption.copyWith(
-              color: goalTier == null ? Colors.white : customerInk,
+              color: goalTier == null ? customerMuted : customerInk,
             ),
           ),
+          if (progress != null && opportunity != null) ...[
+            LinearProgressIndicator(
+              semanticsLabel:
+                  'Progress toward ${discountLabel(progress.goalDiscount)}',
+              value: (progress.discount / progress.goalDiscount).clamp(
+                0.0,
+                1.0,
+              ),
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(4),
+              color: customerAction,
+              backgroundColor: Colors.white.withValues(alpha: .42),
+            ),
+          ],
         ],
       ),
     );
@@ -317,32 +393,20 @@ class PassportNextOpportunity extends StatelessWidget {
 }
 
 class _PassportCard extends StatelessWidget {
-  const _PassportCard({
-    required this.child,
-    this.color = Colors.white,
-    this.tier,
-  });
+  const _PassportCard({required this.child, this.tier});
 
   final Widget child;
-  final Color color;
   final int? tier;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: color,
+      color: Colors.white,
       borderRadius: BorderRadius.circular(customerRadius),
-      gradient: tier == null
-          ? null
-          : LinearGradient(
-              begin: const Alignment(-1, -.6),
-              end: const Alignment(1, .6),
-              stops: const [0, .51, 1],
-              colors: passportTierFinishes[tier!],
-            ),
+      gradient: tier == null ? null : customerTierStyles[tier!].gradient,
     ),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: child,
     ),
   );
@@ -357,12 +421,11 @@ class _RewardCard extends StatelessWidget {
     this.track,
     this.note,
     this.highlightNote = false,
-    this.detail,
     this.unavailable,
   });
 
   final String title;
-  final String? trailing, headline, note, detail, unavailable;
+  final String? trailing, headline, note, unavailable;
   final bool highlightTrailing, highlightNote;
   final Widget? track;
 
@@ -378,13 +441,15 @@ class _RewardCard extends StatelessWidget {
             if (trailing case final text?) ...[
               const SizedBox(width: 8),
               Flexible(
-                flex: 2,
-                child: Text(
-                  text,
-                  textAlign: TextAlign.end,
-                  style: highlightTrailing
-                      ? _label.copyWith(color: customerSuccess, fontSize: 14)
-                      : _label,
+                child: Align(
+                  alignment: AlignmentDirectional.topEnd,
+                  child: highlightTrailing
+                      ? _PassportPill(
+                          label: text,
+                          color: customerInk,
+                          surface: customerTint,
+                        )
+                      : Text(text, textAlign: TextAlign.end, style: _label),
                 ),
               ),
             ],
@@ -396,33 +461,47 @@ class _RewardCard extends StatelessWidget {
         ],
         if (headline case final text?) Text(text, style: _headline),
         if (track case final progress?) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 7),
           progress,
         ],
         if (note case final text?) ...[
           const SizedBox(height: 6),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: customerTint,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              child: Text(
-                text,
-                style: _label.copyWith(
-                  color: highlightNote ? customerSuccess : customerInk,
-                  fontSize: 13,
-                ),
+          if (highlightNote)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _PassportPill(
+                label: text,
+                color: customerAction,
+                surface: customerTint,
               ),
-            ),
-          ),
-        ],
-        if (detail case final text?) ...[
-          const SizedBox(height: 5),
-          Text(text, style: _caption),
+            )
+          else
+            Text(text, style: _label.copyWith(color: customerInk)),
         ],
       ],
+    ),
+  );
+}
+
+class _PassportPill extends StatelessWidget {
+  const _PassportPill({
+    required this.label,
+    required this.color,
+    required this.surface,
+  });
+
+  final String label;
+  final Color color, surface;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: surface,
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      child: Text(label, style: _label.copyWith(color: color)),
     ),
   );
 }
@@ -436,6 +515,7 @@ class PassportCheckpointTrack extends StatelessWidget {
     this.count = _steps,
     this.hasUpcoming = true,
     this.onCheckpoint,
+    this.showProgress = true,
   });
 
   final String label;
@@ -443,6 +523,7 @@ class PassportCheckpointTrack extends StatelessWidget {
   final int completed, count;
   final bool hasUpcoming;
   final ValueChanged<int>? onCheckpoint;
+  final bool showProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -450,22 +531,23 @@ class PassportCheckpointTrack extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TweenAnimationBuilder<double>(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : passportMotion,
-          curve: Curves.easeOutCubic,
-          tween: Tween(end: position.clamp(0.0, 1.0)),
-          builder: (context, value, _) => LinearProgressIndicator(
-            semanticsLabel: label,
-            value: value,
-            minHeight: 8,
-            borderRadius: BorderRadius.circular(4),
-            color: customerAccent,
-            backgroundColor: customerLine,
+        if (showProgress)
+          TweenAnimationBuilder<double>(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : passportMotion,
+            curve: Curves.easeOutCubic,
+            tween: Tween(end: position.clamp(0.0, 1.0)),
+            builder: (context, value, _) => LinearProgressIndicator(
+              semanticsLabel: label,
+              value: value,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(4),
+              color: customerAction,
+              backgroundColor: customerLine,
+            ),
           ),
-        ),
-        const SizedBox(height: 9),
+        if (showProgress) const SizedBox(height: 4),
         for (var rowStart = 1; rowStart <= count; rowStart += columns)
           Row(
             children: [
@@ -499,41 +581,29 @@ class PassportCheckpointTrack extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.all(2),
+          child: SizedBox(
+            height: 42,
             child: Center(
               child: SizedBox.square(
-                dimension: 34,
+                dimension: 31,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: done
-                        ? customerInk
-                        : upcoming
-                        ? customerTint
-                        : customerLine,
-                    border: upcoming ? Border.all(color: customerAccent) : null,
+                    color: done ? customerAction : customerTint,
+                    border: upcoming
+                        ? Border.all(color: customerAction, width: 1.4)
+                        : null,
                   ),
                   child: Center(
-                    child: done
-                        ? const Icon(
-                            Icons.check_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          )
-                        : Padding(
-                            padding: const EdgeInsets.all(3),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                '$index',
-                                style: _label.copyWith(
-                                  color: customerInk,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ),
+                    child: Icon(
+                      done ? Icons.check_rounded : Icons.lock_rounded,
+                      color: done
+                          ? Colors.white
+                          : upcoming
+                          ? customerAction
+                          : customerMuted,
+                      size: 15,
+                    ),
                   ),
                 ),
               ),

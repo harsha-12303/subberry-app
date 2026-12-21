@@ -583,11 +583,11 @@ void main() {
         expect(streakCenters.map((point) => point.dx).toSet(), hasLength(6));
         expect(streakCenters[5].dx, streakCenters[6].dx);
         expect(streakCenters[0].dx, streakCenters[11].dx);
-        expect(find.text('Visit once a month'), findsOneWidget);
+        expect(find.text('Pay a bill each month'), findsOneWidget);
         expect(find.text('+1 level'), findsOneWidget);
         expect(find.text('Miss a month'), findsOneWidget);
         expect(find.text('−1 level'), findsOneWidget);
-        expect(find.text('Eligible visits only'), findsOneWidget);
+        expect(find.text('Any bill amount counts'), findsOneWidget);
 
         await tester.ensureVisible(streakWeight);
         await tester.enterText(streakWeight, '35');
@@ -641,7 +641,7 @@ void main() {
         expect(find.text('20% OFF'), findsOneWidget);
         expect(find.text('₹1 membership'), findsOneWidget);
         expect(find.text('12 months'), findsOneWidget);
-        expect(find.text('1 eligible visit'), findsOneWidget);
+        expect(find.text('1 paid bill'), findsOneWidget);
         expect(find.text('₹5,125'), findsOneWidget);
         expect(find.text('12 Loyalty Streak levels'), findsOneWidget);
         expect(streak(12), findsOneWidget);
@@ -1268,12 +1268,9 @@ void main() {
         'Fitness',
         'Pet Care',
         'Salon & Grooming',
-        'Retail and Shopping',
+        'Retail & Shopping',
         'Health & Wellness',
-        'Cafés',
-        'Dining',
-        'Wellness',
-        'Shopping',
+        'Movies & Entertainment',
         'More',
       ],
     );

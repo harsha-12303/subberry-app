@@ -1,3 +1,4 @@
+import '../../business/data/business_categories.dart';
 import 'customer_membership.dart';
 
 class CustomerBusiness {
@@ -46,6 +47,8 @@ class CustomerBusiness {
   final int? popularity;
   final List<CustomerPlan> plans;
 
+  String get categoryName =>
+      canonicalBusinessCategoryName(category) ?? category;
   String get location => city.isNotEmpty ? city : address;
   int get startingPrice =>
       plans.map((plan) => plan.pricePaise).reduce((a, b) => a < b ? a : b);

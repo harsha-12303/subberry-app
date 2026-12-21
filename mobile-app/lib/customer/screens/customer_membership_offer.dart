@@ -18,15 +18,15 @@ class CustomerMembershipOffer extends StatelessWidget {
       if (rewards != null) ...[
         (
           'Missed months',
-          'Each calendar month without an eligible visit reduces your streak by one level. Your streak cannot drop below Level 0.',
+          'Each calendar month without a bill payment reduces your streak by one level. Your streak cannot drop below Level 0.',
         ),
         (
-          'Additional visits',
-          'Only the first eligible visit each calendar month adds a streak level. Payments on additional visits still count toward Spending Rewards.',
+          'Loyalty Streak',
+          'Your first bill payment each calendar month through Subberry advances your streak.',
         ),
         (
-          'Eligible visits',
-          'A bill must meet the minimum purchase to count toward the Loyalty Streak. Spending checkpoints are based on verified amounts paid after refunds.',
+          'Spending checkpoints',
+          'Spending checkpoints are based on verified amounts paid after refunds.',
         ),
       ] else if (plan.inactivityDays case final days?)
         (
@@ -50,13 +50,13 @@ class CustomerMembershipOffer extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
-        _OfferCard(plan: plan),
-        if (rewards != null || visits != null) _OfferTierJourney(plan: plan),
         if (rewards != null)
           _OfferRewards(
             rewards: rewards,
             maximumDiscount: plan.maximumDiscount,
           ),
+        if (rewards != null || visits != null) _OfferTierJourney(plan: plan),
+        _OfferTerms(plan: plan),
         if (plan.benefits.isNotEmpty || plan.description.isNotEmpty)
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -105,87 +105,38 @@ class CustomerMembershipOffer extends StatelessWidget {
   }
 }
 
-class _OfferCard extends StatelessWidget {
-  const _OfferCard({required this.plan});
+class _OfferTerms extends StatelessWidget {
+  const _OfferTerms({required this.plan});
 
   final CustomerPlan plan;
 
   @override
-  Widget build(BuildContext context) => CustomerCard(
-    color: customerInk,
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          plan.name.isEmpty ? 'Membership' : plan.name,
-          style: const TextStyle(
-            color: customerTint,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
-            Expanded(
-              child: _OfferTerm(
-                plan.validity == '1 year' ? 'Annual fee' : 'Membership fee',
-                membershipAmountLabel(plan.pricePaise),
-              ),
-            ),
-            if (plan.validity.isNotEmpty)
-              Expanded(child: _OfferTerm('Validity', plan.validity)),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
-            Expanded(
-              child: _OfferTerm(
-                'Minimum purchase',
-                membershipAmountLabel(plan.minimumBillPaise),
-              ),
-            ),
-            Expanded(
-              child: _OfferTerm(
-                'Maximum discount',
-                discountLabel(plan.maximumDiscount),
-              ),
-            ),
-          ],
-        ),
-        if (plan.rewards == null) ...[
-          const SizedBox(height: 16),
-          _OfferTerm('Starting discount', discountLabel(plan.startingDiscount)),
-        ],
-      ],
-    ),
-  );
-}
-
-class _OfferTerm extends StatelessWidget {
-  const _OfferTerm(this.label, this.value);
-
-  final String label, value;
-
-  @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 2,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text(label, style: const TextStyle(fontSize: 12, color: customerTint)),
-      Text(
-        value,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 20,
-          fontWeight: FontWeight.w800,
-        ),
+      if (plan.name.isNotEmpty && plan.name.toLowerCase() != 'membership')
+        Text(plan.name, style: _offerSectionStyle),
+      if (plan.validity.isNotEmpty)
+        CustomerLabelValue('Validity', plan.validity),
+      CustomerLabelValue(
+        'Minimum bill for a discount',
+        membershipAmountLabel(plan.minimumBillPaise),
       ),
+      if (plan.rewards == null) ...[
+        CustomerLabelValue(
+          'Starting discount',
+          discountLabel(plan.startingDiscount),
+        ),
+        CustomerLabelValue(
+          'Maximum discount',
+          discountLabel(plan.maximumDiscount),
+        ),
+      ],
+      if (plan.pricePaise > 0)
+        const Text(
+          'One-time payment. No automatic renewal.',
+          style: TextStyle(color: customerMuted, fontSize: 12),
+        ),
     ],
   );
 }
@@ -197,12 +148,6 @@ class _OfferTierJourney extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colors = [
-      Color(0xFFC88751),
-      Color(0xFF8599B1),
-      Color(0xFFC5A044),
-      Color(0xFF9A95BA),
-    ];
     final visits = plan.tierVisits;
     final thresholds = visits == null
         ? null
@@ -222,74 +167,106 @@ class _OfferTierJourney extends StatelessWidget {
           ? passportTierThresholds[index + 1]
           : null;
       final upper = next != null && next <= plan.maximumDiscount
-          ? '<${discountLabel(next)}'
+          ? 'under ${discountLabel(next)}'
           : discountLabel(plan.maximumDiscount);
       return lower == plan.maximumDiscount
           ? upper
           : '${discountLabel(lower).replaceAll('%', '')} to $upper';
     }
 
-    return CustomerCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          const Text('Tier journey', style: _offerSectionStyle),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
-              for (var index = 0; index < passportTierNames.length; index++)
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 4,
-                    children: [
-                      Container(
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: colors[index],
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      Text(
-                        passportTierNames[index],
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        requirement(index),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: customerMuted,
-                        ),
-                      ),
-                    ],
+    final tiles = [
+      for (var index = 0; index < passportTierNames.length; index++)
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: _offerTierColors[index],
+              borderRadius: BorderRadius.circular(customerControlRadius),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 2,
+                children: [
+                  Text(
+                    passportTierNames[index],
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: customerInk,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-            ],
+                  Text(
+                    requirement(index),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, color: customerMuted),
+                  ),
+                ],
+              ),
+            ),
           ),
-          Text(
-            'Starts at ${passportTierNames.first}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
+        ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Text('Tier journey', style: _offerSectionStyle),
+            Text(
+              'Everyone starts at ${passportTierNames.first}',
+              style: const TextStyle(color: customerMuted, fontSize: 12),
+            ),
+          ],
+        ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const gap = 6.0;
+            final tileWidth = MediaQuery.textScalerOf(context).scale(13) * 5;
+            final available = constraints.maxWidth + gap;
+            final columns = available >= 4 * (tileWidth + gap)
+                ? 4
+                : available >= 2 * (tileWidth + gap)
+                ? 2
+                : 1;
+            return Column(
+              spacing: gap,
+              children: [
+                for (var index = 0; index < tiles.length; index += columns)
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: gap,
+                      children: tiles.sublist(index, index + columns),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
 
 const _offerSectionStyle = TextStyle(
-  color: customerMuted,
-  fontSize: 13,
+  color: customerInk,
+  fontSize: 16,
   fontWeight: FontWeight.w800,
 );
+
+const _offerTierColors = [
+  Color(0xFFE8C7A6),
+  Color(0xFFDBE0E8),
+  Color(0xFFF5D787),
+  Color(0xFFCBE0EC),
+];
 
 class _OfferRewards extends StatelessWidget {
   const _OfferRewards({required this.rewards, required this.maximumDiscount});
@@ -307,33 +284,35 @@ class _OfferRewards extends StatelessWidget {
         rewards.annualSpendingTargetPaise % MembershipRewards.steps == 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 9,
+      spacing: 10,
       children: [
-        const Text('How to earn', style: _offerSectionStyle),
-        CustomerCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            spacing: 16,
-            children: [
-              _OfferRewardRow(
-                title: 'Spend',
-                value: '+${discountLabel(rewards.discount(1, 0))}',
-                detail: evenCheckpoints
-                    ? 'Unlock a discount at every $checkpoint in eligible spending, up to $annualTarget per year.'
-                    : 'Reach your first checkpoint at $checkpoint in eligible spending. Your annual target is $annualTarget.',
-              ),
-              _OfferRewardRow(
-                title: 'Visit once a month',
-                value: '+${discountLabel(rewards.discount(0, 1))}',
-                detail: 'One eligible visit each month advances your streak.',
-              ),
-              _OfferRewardRow(
-                title: 'Top discount',
-                value: discountLabel(maximumDiscount),
-                detail: 'Your maximum discount on eligible purchases.',
-              ),
-            ],
+        const Text(
+          'How to earn',
+          style: TextStyle(
+            color: customerInk,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
           ),
+        ),
+        _OfferRewardRow(
+          number: 1,
+          title: 'Spend',
+          value: '+${discountLabel(rewards.discount(1, 0))}',
+          detail:
+              '${evenCheckpoints ? 'Every' : 'First checkpoint'} $checkpoint '
+              'in eligible spending\nAnnual target $annualTarget',
+        ),
+        _OfferRewardRow(
+          number: 2,
+          title: 'Pay a bill each month',
+          value: '+${discountLabel(rewards.discount(0, 1))}',
+          detail: 'Your first bill payment each month advances your streak.',
+        ),
+        _OfferRewardRow(
+          number: 3,
+          title: 'Top discount',
+          value: discountLabel(maximumDiscount),
+          detail: 'Your maximum discount on eligible purchases.',
         ),
       ],
     );
@@ -342,55 +321,75 @@ class _OfferRewards extends StatelessWidget {
 
 class _OfferRewardRow extends StatelessWidget {
   const _OfferRewardRow({
+    required this.number,
     required this.title,
     required this.value,
     required this.detail,
   });
 
+  final int number;
   final String title, value, detail;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      border: BorderDirectional(
-        start: BorderSide(color: customerAccent, width: 4),
-      ),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(customerRadius),
     ),
     child: Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 0, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 4,
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        spacing: 10,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+          ExcludeSemantics(
+            child: Container(
+              alignment: Alignment.center,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: const EdgeInsets.all(5),
+              decoration: const BoxDecoration(
+                color: customerInk,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$number',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              Flexible(
-                child: Text(
-                  value,
-                  textAlign: TextAlign.end,
-                  style: const TextStyle(
-                    color: customerSuccess,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-          Text(
-            detail,
-            style: const TextStyle(color: customerMuted, fontSize: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 4,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Expanded(child: Text(title, style: _offerSectionStyle)),
+                    Flexible(
+                      child: Text(
+                        value,
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                          color: Color(0xFFA85A10),
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  detail,
+                  style: const TextStyle(color: customerMuted, fontSize: 13),
+                ),
+              ],
+            ),
           ),
         ],
       ),

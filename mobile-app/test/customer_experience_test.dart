@@ -10,8 +10,11 @@ import 'package:customer_business_portal/customer/models/customer_business.dart'
 import 'package:customer_business_portal/customer/models/customer_membership.dart';
 import 'package:customer_business_portal/customer/screens/customer_account_screens.dart';
 import 'package:customer_business_portal/customer/screens/customer_shell.dart';
+import 'package:customer_business_portal/customer/screens/customer_tier_style.dart';
 import 'package:customer_business_portal/main.dart';
+import 'package:customer_business_portal/portal_theme.dart';
 import 'package:customer_business_portal/subberry_tab_navigation.dart';
+import 'package:customer_business_portal/subberry_theme.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -117,6 +120,7 @@ void main() {
       ];
 
     Widget transactions() => MaterialApp(
+      theme: subberryTheme(portalTheme()),
       home: Scaffold(body: CustomerTransactionsScreen(model: model)),
     );
 
@@ -128,6 +132,11 @@ void main() {
     expect(find.text('All Transactions'), findsNothing);
     await _tapText(tester, 'Pay Bill Transactions');
     expect(find.text('Bill payment'), findsOneWidget);
+    expect(
+      IconTheme.of(tester.element(find.byIcon(Icons.receipt_long_outlined)))
+          .color,
+      SubberryPalette.navy,
+    );
     expect(find.text('Live purchase'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
@@ -427,7 +436,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: _shell(repository)));
     await tester.pumpAndSettle();
 
-    final walletShortcut = find.byTooltip('Membership Wallet');
+    final walletShortcut = find.byTooltip('Wallet');
     expect(
       find.descendant(
         of: walletShortcut,
@@ -436,7 +445,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: walletShortcut, matching: find.text('0')),
+      find.descendant(of: walletShortcut, matching: find.text('Wallet')),
       findsOneWidget,
     );
 
@@ -448,12 +457,16 @@ void main() {
       }),
     ]);
     await tester.pumpAndSettle();
+    final activeWalletShortcut = find.byTooltip('Wallet, 1 active membership');
     expect(
-      find.descendant(of: walletShortcut, matching: find.text('1')),
+      find.descendant(
+        of: activeWalletShortcut,
+        matching: find.text('Wallet (1)'),
+      ),
       findsOneWidget,
     );
 
-    await tester.tap(walletShortcut);
+    await tester.tap(activeWalletShortcut);
     await tester.pumpAndSettle();
     expect(find.text('Membership Wallet'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -494,23 +507,57 @@ void main() {
     expect(find.text('Retail & Shopping').hitTestable(), findsOneWidget);
     final categoryPhotos = find.descendant(
       of: categoryRail,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is Ink &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
-      ),
+      matching: find.byType(CircleAvatar),
     );
-    expect(categoryPhotos, findsNWidgets(5));
-    for (var i = 0; i < 5; i++) {
-      final size = tester.getSize(categoryPhotos.at(i));
+    expect(categoryPhotos, findsNWidgets(7));
+    final photoPaths = <String>{};
+    for (final photo in tester.widgetList<CircleAvatar>(categoryPhotos)) {
+      final size = tester.getSize(find.byWidget(photo));
       expect(size.width, size.height);
+      photoPaths.add((photo.backgroundImage! as AssetImage).assetName);
     }
+    expect(photoPaths, hasLength(7));
+
+    expect(find.text('More'), findsNothing);
+    final movies = find.text('Movies & Entertainment');
+    expect(movies.hitTestable(), findsNothing);
+    await tester.drag(categoryRail, const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(movies.hitTestable(), findsOneWidget);
+    await _tapText(tester, 'Movies & Entertainment');
+    final moviesFilter = find.widgetWithText(
+      InputChip,
+      'Movies & Entertainment',
+    );
+    final photo = tester.widget<CircleAvatar>(
+      find.descendant(of: moviesFilter, matching: find.byType(CircleAvatar)),
+    );
+    expect(
+      photo.backgroundImage,
+      const AssetImage('assets/category_photos/movies-entertainment.jpg'),
+    );
+    expect(find.text('No businesses found'), findsOneWidget);
+    expect(find.text('Blue Sprout Cafe'), findsNothing);
+    await tester.tap(find.byTooltip('Clear category filter'));
+    await tester.pumpAndSettle();
+    expect(moviesFilter, findsNothing);
+    expect(find.text('Blue Sprout Cafe'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.drag(categoryRail, const Offset(500, 0));
+    await tester.pumpAndSettle();
+
     await _tapText(tester, 'Pet Care');
     expect(find.widgetWithText(AppBar, 'Explore Businesses'), findsOneWidget);
     expect(find.text('No businesses found'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await _tapText(tester, 'Food & Dining');
+    expect(find.widgetWithText(InputChip, 'Food & Dining'), findsOneWidget);
+    expect(find.text('Blue Sprout Cafe'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byTooltip('Notifications'));
     await tester.pumpAndSettle();
     expect(find.text('You’re all caught up'), findsOneWidget);
@@ -522,9 +569,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(businessRow).height, lessThan(140));
     expect(find.textContaining('20%'), findsNothing);
-    expect(find.text('Minimum purchase ₹100'), findsOneWidget);
     expect(
-      find.descendant(of: businessRow, matching: find.text('₹1 / yr')),
+      find.descendant(
+        of: businessRow,
+        matching: find.text('₹1 / yr · View rewards'),
+      ),
       findsOneWidget,
     );
     await tester.tap(businessRow);
@@ -540,7 +589,7 @@ void main() {
     await _tapText(tester, 'Blue Sprout Cafe');
     expect(find.text('Membership details'), findsOneWidget);
     expect(find.text('Cafe Membership'), findsOneWidget);
-    expect(find.text('Minimum purchase'), findsOneWidget);
+    expect(find.text('Minimum bill for a discount'), findsOneWidget);
     expect(find.text('Starting discount'), findsOneWidget);
     expect(find.text('1 year'), findsOneWidget);
     expect(find.text('Tier journey'), findsOneWidget);
@@ -629,8 +678,23 @@ void main() {
     expect(find.text('Business details'), findsOneWidget);
     expect(find.text('Your membership'), findsOneWidget);
     expect(find.text('View Membership Passport'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('Your discount today'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Ink &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).gradient ==
+                  customerTierStyles.first.gradient,
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Join for ₹1'), findsNothing);
     expect(find.text('Pay Bill').hitTestable(), findsOneWidget);
+    await _tapText(tester, 'Your discount today');
+    expect(find.widgetWithText(AppBar, 'Membership'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -694,15 +758,27 @@ void main() {
       expect(find.text('₹275'), findsOneWidget);
       expect(find.text('₹150'), findsNothing);
       expect(find.text('How to earn'), findsOneWidget);
-      expect(find.textContaining('up to ₹72,000 per year'), findsOneWidget);
-      expect(find.textContaining('every ₹6,000'), findsOneWidget);
+      expect(find.textContaining('Annual target ₹72,000'), findsOneWidget);
+      expect(find.textContaining('Every ₹6,000'), findsOneWidget);
       expect(find.text('+1.25%'), findsOneWidget);
       expect(find.text('+0.42%'), findsOneWidget);
+      final tierJourney = find.text('Tier journey');
+      expect(
+        tester.getTopLeft(find.text('Top discount')).dy,
+        lessThan(tester.getTopLeft(tierJourney).dy),
+      );
+      expect(find.text('Everyone starts at Bronze'), findsOneWidget);
+      expect(find.text('15 to 20%'), findsOneWidget);
       expect(find.text('Total saved'), findsNothing);
       await _tapText(tester, 'Membership rules');
-      expect(find.text('Additional visits'), findsOneWidget);
+      expect(
+        find.text(
+          'Your first bill payment each calendar month through Subberry advances your streak.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Missed months'), findsOneWidget);
-      expect(find.text('Join for ₹1').hitTestable(), findsOneWidget);
+      expect(find.text('Join for ₹123').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -948,14 +1024,30 @@ void main() {
       findsOneWidget,
     );
     await _tapText(tester, 'Explore Businesses');
-    expect(find.byTooltip('Filters'), findsNothing);
+    final filters = find.byTooltip('Filters');
+    expect(filters, findsOneWidget);
+    expect(tester.getCenter(filters).dx, greaterThan(160));
     for (final label in ['All', 'New', 'Top Picks', 'Trending']) {
       expect(find.text(label).hitTestable(), findsOneWidget);
     }
+    await tester.tap(filters);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'More'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(InputChip, 'More'), findsOneWidget);
+    await tester.tap(filters);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<String>, 'Food & Dining'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(InputChip, 'Food & Dining'), findsOneWidget);
     await tester.enterText(find.byType(EditableText).hitTestable(), 'Sprout');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(find.text('Sprout').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Clear search'), findsOneWidget);
+    expect(filters.hitTestable(), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await swipe(-275);
@@ -1018,17 +1110,48 @@ void main() {
     final badge = find.text('Active Membership');
     expect(badge, findsNothing);
 
-    repository._records.add([_CustomerRepository._membership]);
+    final membership = _CustomerRepository._membership;
+    repository._records.add([
+      CustomerMembership.fromMap(membership.id, {
+        'businessId': membership.businessId,
+        'status': 'active',
+        'testMode': membership.testMode,
+        'subscriptionDate': membership.start!.millisecondsSinceEpoch,
+        'expiryDate': membership.expiry!.millisecondsSinceEpoch,
+        'totalSpendingPaise': 50000,
+        'plan': {
+          ..._CustomerRepository._plan,
+          'rewardTerms': {
+            'version': 1,
+            'totalValueWeight': 75,
+            'annualSpendingTargetPaise': 1000000,
+          },
+        },
+      }),
+    ]);
     await tester.pumpAndSettle();
+    final nextReward = find.text('₹333.34 to next reward');
     for (final section in ['top', 'discover']) {
       expect(onCard('$section-cafe', badge), findsOneWidget);
+      expect(onCard('$section-cafe', nextReward), findsOneWidget);
       expect(
         onCard('$section-cafe', find.byIcon(Icons.check_circle_rounded)),
         findsOneWidget,
       );
       expect(find.byKey(ValueKey('$section-Bakery')), findsOneWidget);
       expect(onCard('$section-Bakery', badge), findsNothing);
+      expect(
+        onCard('$section-Bakery', find.textContaining('to next reward')),
+        findsNothing,
+      );
     }
+
+    await _tapText(tester, 'Explore Businesses');
+    expect(onCard('discover-cafe', badge), findsOneWidget);
+    expect(onCard('discover-cafe', nextReward), findsOneWidget);
+    expect(onCard('discover-Bakery', badge), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     repository._records.add([
       CustomerMembership.fromMap('subscription-1', {
@@ -1282,7 +1405,7 @@ class _CustomerRepository
   static final _business = CustomerBusiness.fromMap({
     'id': 'cafe',
     'name': 'Blue Sprout Cafe',
-    'category': 'Food & Dining',
+    'category': 'Cafés',
     'city': 'Hyderabad',
     'about': 'A neighbourhood cafe serving coffee and lunch.',
     'plans': [_plan],

@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../membership_reward_presentation.dart';
+import '../../core/membership_rewards.dart';
 import '../customer_view_model.dart';
 import '../models/customer_business.dart';
+import '../models/customer_discount_progress.dart';
 import '../models/customer_membership.dart';
+import '../models/customer_passport_progress.dart';
 import 'customer_components.dart';
 import 'customer_membership_checkout_screen.dart';
 import 'customer_membership_offer.dart';
 import 'customer_membership_screens.dart';
+import 'customer_tier_style.dart';
 
 class CustomerBusinessScreen extends StatelessWidget {
   const CustomerBusinessScreen({
@@ -47,6 +50,11 @@ class CustomerBusinessScreen extends StatelessWidget {
       );
     }
   }
+
+  void _directions(BuildContext context, String query) => _open(
+    context,
+    Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': query}),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -88,6 +96,9 @@ class CustomerBusinessScreen extends StatelessWidget {
                 business: business,
                 activeMembership: memberships.isNotEmpty,
                 showCover: !showOffer,
+                onDirections: directions.isEmpty
+                    ? null
+                    : () => _directions(context, directions),
                 onCall: business.phone.isEmpty
                     ? null
                     : () => _open(
@@ -99,15 +110,6 @@ class CustomerBusinessScreen extends StatelessWidget {
                             '',
                           ),
                         ),
-                      ),
-                onDirections: directions.isEmpty
-                    ? null
-                    : () => _open(
-                        context,
-                        Uri.https('www.google.com', '/maps/search/', {
-                          'api': '1',
-                          'query': directions,
-                        }),
                       ),
               ),
               if (onAskBusiness != null)
@@ -144,6 +146,7 @@ class CustomerBusinessScreen extends StatelessWidget {
                   if (payMembership == null &&
                       membership.plan.pricePaise != 0) ...[
                     const SizedBox(height: 10),
+                    _PayBillHint(membership: membership),
                     FilledButton(
                       onPressed: () => _payBill(context, membership),
                       child: const Text('Pay Bill'),
@@ -179,6 +182,7 @@ class CustomerBusinessScreen extends StatelessWidget {
                 const SizedBox(height: 9),
                 CustomerCard(
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (business.address.isNotEmpty)
                         CustomerLabelValue('Address', business.address)
@@ -193,7 +197,7 @@ class CustomerBusinessScreen extends StatelessWidget {
                         ),
                       if (business.branches.isNotEmpty)
                         CustomerLabelValue(
-                          'Branches',
+                          'Listed branches',
                           business.branches.join('\n'),
                         ),
                     ],
@@ -206,12 +210,17 @@ class CustomerBusinessScreen extends StatelessWidget {
         bottomNavigationBar: memberships.isNotEmpty
             ? payMembership == null
                   ? null
-                  : _MemberPayBar(onPay: () => _payBill(context, payMembership))
+                  : _MemberPayBar(
+                      membership: payMembership,
+                      onPay: () => _payBill(context, payMembership),
+                    )
             : !canSubscribe || offer == null
             ? null
             : _SubscriptionBar(
                 plan: offer,
-                label: 'Join for ₹1',
+                label: offer.pricePaise == 0
+                    ? 'Join for free'
+                    : 'Join for ${membershipAmountLabel(offer.pricePaise)}',
                 onPressed: () => Navigator.push(
                   context,
                   customerRoute(
@@ -287,8 +296,7 @@ class _BusinessProfile extends StatelessWidget {
   final CustomerBusiness business;
   final bool activeMembership;
   final bool showCover;
-  final VoidCallback? onCall;
-  final VoidCallback? onDirections;
+  final VoidCallback? onCall, onDirections;
 
   static final _contactButtonStyle = OutlinedButton.styleFrom(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -322,7 +330,7 @@ class _BusinessProfile extends StatelessWidget {
                   CustomerAvatar(
                     url: business.logo,
                     size: 42,
-                    icon: customerCategoryIcon(business.category),
+                    icon: customerCategoryIcon(business.categoryName),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -340,7 +348,7 @@ class _BusinessProfile extends StatelessWidget {
                         ],
                         if (business.category.isNotEmpty)
                           Text(
-                            business.category,
+                            business.categoryName,
                             style: const TextStyle(color: customerMuted),
                           ),
                       ],
@@ -393,7 +401,8 @@ class _BusinessProfile extends StatelessWidget {
 }
 
 class _MemberPayBar extends StatelessWidget {
-  const _MemberPayBar({required this.onPay});
+  const _MemberPayBar({required this.membership, required this.onPay});
+  final CustomerMembership membership;
   final VoidCallback onPay;
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -405,13 +414,46 @@ class _MemberPayBar extends StatelessWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-        child: SizedBox(
-          width: double.infinity,
-          child: FilledButton(onPressed: onPay, child: const Text('Pay Bill')),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            _PayBillHint(membership: membership),
+            FilledButton(onPressed: onPay, child: const Text('Pay Bill')),
+          ],
         ),
       ),
     ),
   );
+}
+
+class _PayBillHint extends StatelessWidget {
+  const _PayBillHint({required this.membership});
+
+  final CustomerMembership membership;
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = membership.plan;
+    final minimum = membershipAmountLabel(plan.minimumBillPaise);
+    return Text(
+      [
+        if (plan.minimumBillPaise > 0)
+          plan.rewards != null
+              ? 'Bills of $minimum or more qualify for discounts.'
+              : 'Bills of $minimum or more qualify for discounts and qualifying visits.',
+        if (membership.testMode)
+          'Test payments do not earn rewards.'
+        else if (plan.rewards != null)
+          'Your first bill paid through Subberry each month counts toward your streak.'
+        else
+          'Pay with Subberry to earn rewards.',
+      ].join(' '),
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: customerMuted, fontSize: 12),
+    );
+  }
 }
 
 class _MemberOverview extends StatelessWidget {
@@ -420,110 +462,102 @@ class _MemberOverview extends StatelessWidget {
     required this.now,
     required this.onPassport,
   });
+
   final CustomerMembership membership;
   final DateTime now;
   final VoidCallback onPassport;
 
   @override
   Widget build(BuildContext context) {
-    final tier = membership.tierIndexAt(now);
     final plan = membership.plan;
-    const names = ['Bronze', 'Silver', 'Gold', 'Platinum'];
-    const colors = [
-      Color(0xffebd0b6),
-      Color(0xffdfe7ef),
-      Color(0xfff6e5b4),
-      Color(0xffe5dcf8),
-    ];
+    final current = membership.discountAt(now);
+    final tier = passportTier(membership, now);
+    final goal = nextCustomerDiscount(membership, now);
+    final availableAt = goal?.availableAt;
+    final action = goal == null
+        ? null
+        : goal.spendPaise > 0
+        ? '${customerDiscountGoalAction(goal)} through Subberry.'
+        : availableAt != null && availableAt.isAfter(now)
+        ? 'Pay your next bill when the new streak month starts.'
+        : '${customerDiscountGoalAction(goal)}.';
+    final ceiling = plan.rewards == null
+        ? plan.maximumDiscount
+        : MembershipRewards.maximumDiscount.toDouble();
+    final theme = Theme.of(context).textTheme;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
       children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.white,
-                tier == null
-                    ? customerTint
-                    : Color.lerp(Colors.white, colors[tier], .55)!,
-              ],
-            ),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: tier == null ? customerLine : colors[tier],
-            ),
-          ),
+        CustomerCard(
+          gradient: customerTierStyles[tier].gradient,
+          padding: const EdgeInsets.all(16),
+          onTap: onPassport,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
-              Row(
+              if (plan.name.isNotEmpty &&
+                  plan.name.toLowerCase() != 'membership')
+                Text(
+                  plan.name,
+                  style: theme.titleSmall?.copyWith(color: customerInk),
+                ),
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: tier == null ? customerTint : colors[tier],
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.workspace_premium_outlined,
-                      size: 20,
+                  const Text('Your discount today', style: _discountCaption),
+                  Text(
+                    discountLabel(current),
+                    style: theme.headlineMedium?.copyWith(
                       color: customerInk,
+                      fontWeight: FontWeight.w800,
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tier == null
-                              ? 'Active membership'
-                              : '${names[tier]} tier',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        if (plan.name.isNotEmpty)
-                          Text(
-                            plan.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: customerMuted,
-                              fontSize: 12,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        discountLabel(membership.discountAt(now)),
-                        style: const TextStyle(
-                          fontSize: 23,
-                          height: 1.05,
-                          color: customerInk,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const Text(
-                        'discount',
-                        style: TextStyle(color: customerMuted, fontSize: 11),
-                      ),
-                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              if (goal != null && action != null) ...[
+                _DiscountDetail(label: 'What to do next', value: action),
+                _DiscountDetail(
+                  label: 'What you’ll gain',
+                  value:
+                      '${discountLabel(goal.discount)} total, '
+                      'up ${discountLabel(goal.discount - current).replaceFirst('%', '')} percentage points.',
+                ),
+              ] else if (!membership.testMode &&
+                  ceiling > 0 &&
+                  current >= ceiling)
+                const Text('You’ve reached the maximum discount.')
+              else if (!membership.testMode && ceiling > current)
+                const Text('See your passport for reward details.'),
+              const Divider(height: 1, color: customerLine),
               Row(
+                spacing: 8,
+                children: [
+                  const Icon(Icons.card_membership_outlined, size: 19),
+                  Expanded(
+                    child: Text(
+                      'View Membership Passport',
+                      style: theme.titleSmall?.copyWith(
+                        color: customerAction,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 20),
+                ],
+              ),
+            ],
+          ),
+        ),
+        CustomerCard(
+          child: Column(
+            spacing: 8,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 10,
                 children: [
                   Expanded(
                     child: _MemberMetric(
@@ -539,146 +573,42 @@ class _MemberOverview extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: onPassport,
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    foregroundColor: customerAction,
-                  ),
-                  icon: const Icon(Icons.card_membership_outlined, size: 17),
-                  label: const Text('View Membership Passport'),
+              if (membership.expiry != null)
+                CustomerLabelValue(
+                  'Membership expiry',
+                  dateLabel(context, membership.expiry),
                 ),
-              ),
             ],
           ),
         ),
-        if (plan.rewards != null) ...[
-          const SizedBox(height: 10),
-          CustomerRewardProgress(membership: membership, now: now),
-        ],
-        if (plan.tierVisits != null) ...[
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              const Icon(loyaltyStreakIcon, size: 16),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '$loyaltyStreakLabel tiers',
-                  style: Theme.of(context).textTheme.titleSmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LayoutBuilder(
-            builder: (context, constraints) => Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (var i = 0; i < names.length; i++)
-                  Container(
-                    width: (constraints.maxWidth - 8) / 2,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: i == tier
-                          ? Color.lerp(Colors.white, colors[i], .55)
-                          : Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: i == tier ? colors[i] : customerLine,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: colors[i],
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                names[i],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              if (tier != null)
-                                Text(
-                                  i == tier
-                                      ? 'Current'
-                                      : i > tier
-                                      ? 'Locked'
-                                      : 'Unlocked',
-                                  style: const TextStyle(
-                                    color: customerMuted,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          discountLabel(
-                            (plan.startingDiscount +
-                                    (plan.maximumDiscount -
-                                            plan.startingDiscount) *
-                                        i /
-                                        3)
-                                .roundToDouble(),
-                          ),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-        if (plan.minimumBillPaise > 0 || membership.expiry != null) ...[
-          const SizedBox(height: 12),
-          CustomerCard(
-            child: Column(
-              children: [
-                if (plan.minimumBillPaise > 0)
-                  CustomerLabelValue(
-                    'Minimum eligible purchase',
-                    moneyLabel(plan.minimumBillPaise),
-                  ),
-                if (membership.expiry != null)
-                  CustomerLabelValue(
-                    'Membership expiry',
-                    dateLabel(context, membership.expiry),
-                  ),
-              ],
-            ),
-          ),
-        ],
       ],
     );
   }
+}
+
+const _discountCaption = TextStyle(
+  color: customerInk,
+  fontSize: 12,
+  fontWeight: FontWeight.w600,
+);
+
+class _DiscountDetail extends StatelessWidget {
+  const _DiscountDetail({required this.label, required this.value});
+
+  final String label, value;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 2,
+    children: [
+      Text(label, style: _discountCaption),
+      Text(
+        value,
+        style: const TextStyle(color: customerInk, fontWeight: FontWeight.w700),
+      ),
+    ],
+  );
 }
 
 class _MemberMetric extends StatelessWidget {

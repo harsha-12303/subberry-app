@@ -5,29 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/customer_membership.dart';
 import '../models/customer_passport_progress.dart';
 import 'customer_components.dart';
-
-const customerBronzeCardColor = Color(0xFFEBD0B6);
-
-const passportTierMetals = [
-  Color(0xFF834521),
-  Color(0xFF4D5D70),
-  Color(0xFF78520F),
-  Color(0xFF40515B),
-];
-
-const _metalFinishes = [
-  [customerBronzeCardColor, Color(0xFFFFEFE4), Color(0xFFE4BD9F)],
-  [Color(0xFFD7DFE8), Color(0xFFF6F8FA), Color(0xFFCAD4E1)],
-  [Color(0xFFEBD397), Color(0xFFFFF4D5), Color(0xFFE5CA88)],
-  [Color(0xFFD2DAE0), Color(0xFFF9FCFD), Color(0xFFC5D2D7)],
-];
-
-const passportTierFinishes = [
-  [Color(0xFFF3DBC6), Color(0xFFF9F7F5), Color(0xFFDAB393)],
-  [Color(0xFFDCE3ED), Color(0xFFF9F7F5), Color(0xFFBDC9D9)],
-  [Color(0xFFF4E6BB), Color(0xFFF9F7F5), Color(0xFFDCC48B)],
-  [Color(0xFFDFE3EC), Color(0xFFF9F7F5), Color(0xFFBABFD1)],
-];
+import 'customer_tier_style.dart';
 
 const passportTierSymbols = [
   Icons.military_tech_rounded,
@@ -68,7 +46,7 @@ class CustomerWalletCard extends StatelessWidget {
         : passportMotion;
     if (!passport) return _buildWallet(context, tier, motion);
 
-    final metal = passportTierMetals[tier];
+    final tierStyle = customerTierStyles[tier];
     final theme = Theme.of(context).textTheme;
     final radius = BorderRadius.circular(16);
     return AnimatedContainer(
@@ -76,13 +54,8 @@ class CustomerWalletCard extends StatelessWidget {
       curve: Curves.easeInOut,
       decoration: BoxDecoration(
         borderRadius: radius,
-        border: Border.all(color: passportTierFinishes[tier].last),
-        gradient: LinearGradient(
-          begin: const Alignment(-1, -.6),
-          end: const Alignment(1, .6),
-          stops: const [0, .51, 1],
-          colors: passportTierFinishes[tier],
-        ),
+        border: Border.all(color: tierStyle.edge),
+        gradient: tierStyle.gradient,
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -123,7 +96,7 @@ class CustomerWalletCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.bodySmall?.copyWith(
-                                color: customerMuted,
+                                color: customerInk,
                                 fontSize: 11,
                                 height: 1.2,
                               ),
@@ -134,10 +107,7 @@ class CustomerWalletCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Flexible(
-                      child: _CardStatus(
-                        text: membership.statusAt(now),
-                        active: membership.isActiveAt(now),
-                      ),
+                      child: _CardStatus(text: membership.statusAt(now)),
                     ),
                   ],
                 ),
@@ -153,7 +123,7 @@ class CustomerWalletCard extends StatelessWidget {
                             child: Text(
                               'UNLOCKED DISCOUNT',
                               style: theme.labelMedium?.copyWith(
-                                color: customerMuted,
+                                color: customerInk,
                                 fontSize: 9,
                                 height: 1.2,
                               ),
@@ -187,7 +157,7 @@ class CustomerWalletCard extends StatelessWidget {
                                 semanticsLabel:
                                     '${passportTierNames[tier]} tier',
                                 style: theme.labelLarge?.copyWith(
-                                  color: metal,
+                                  color: customerInk,
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,
                                   height: 1.2,
@@ -244,7 +214,7 @@ class CustomerWalletCard extends StatelessWidget {
       duration: motion,
       curve: Curves.easeInOut,
       decoration: BoxDecoration(
-        color: _metalFinishes[tier].first,
+        gradient: customerTierStyles[tier].gradient,
         borderRadius: radius,
       ),
       child: Material(
@@ -283,7 +253,7 @@ class CustomerWalletCard extends StatelessWidget {
                           Text(
                             '${passportTierNames[tier]} level',
                             style: theme.bodyMedium?.copyWith(
-                              color: passportTierMetals[tier],
+                              color: customerInk,
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                               height: 1.2,
@@ -359,7 +329,7 @@ class CustomerWalletCard extends StatelessWidget {
                             'Valid until',
                             textAlign: TextAlign.end,
                             style: theme.bodySmall?.copyWith(
-                              color: passportTierMetals[tier],
+                              color: customerInk,
                               height: 1.2,
                             ),
                           ),
@@ -416,7 +386,7 @@ class PassportTierEmblem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final metal = passportTierMetals[tier];
+    final tierStyle = customerTierStyles[tier];
     final motion = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : passportMotion;
@@ -427,19 +397,8 @@ class PassportTierEmblem extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(
-          color: passport
-              ? passportTierFinishes[tier].last
-              : metal.withValues(alpha: .28),
-        ),
-        color: passport ? passportTierFinishes[tier].first : null,
-        gradient: passport
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [_metalFinishes[tier][1], _metalFinishes[tier].last],
-              ),
+        border: Border.all(color: tierStyle.edge),
+        gradient: tierStyle.gradient,
       ),
       child: AnimatedSwitcher(
         duration: motion,
@@ -447,13 +406,13 @@ class PassportTierEmblem extends StatelessWidget {
             ? CustomPaint(
                 key: ValueKey(tier),
                 size: Size.square(size > 30 ? 13 : 10),
-                painter: _PassportTierMark(tier, metal),
+                painter: _PassportTierMark(tier, customerInk),
               )
             : Icon(
                 passportTierSymbols[tier],
                 key: ValueKey(tier),
                 size: size * .52,
-                color: metal,
+                color: customerInk,
               ),
       ),
     );
@@ -495,17 +454,15 @@ class _PassportTierMark extends CustomPainter {
 }
 
 class _CardStatus extends StatelessWidget {
-  const _CardStatus({required this.text, required this.active});
+  const _CardStatus({required this.text});
   final String text;
-  final bool active;
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? customerSuccess : customerInk;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.circle, size: 5, color: color),
+        const Icon(Icons.circle, size: 5, color: customerInk),
         const SizedBox(width: 5),
         Flexible(
           child: Text(
@@ -513,7 +470,7 @@ class _CardStatus extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: color,
+              color: customerInk,
               fontSize: 10,
               fontWeight: FontWeight.w600,
               height: 1.2,
@@ -540,7 +497,7 @@ class _CardStat extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: customerMuted, fontSize: 10, height: 1.2),
+              ?.copyWith(color: customerInk, fontSize: 10, height: 1.2),
         ),
         const SizedBox(height: 2),
         FittedBox(

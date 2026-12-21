@@ -83,6 +83,7 @@ function viewCheckout(checkout, keyId) {
     testMode: checkout.testMode !== false,
     supportsDirectUpi: directUpiEnabled(),
     bill: checkout.bill ?? null,
+    ...(checkout.rewardProgress ? {rewardProgress: checkout.rewardProgress} : {}),
   };
 }
 
@@ -389,7 +390,8 @@ async function reconcileOrderPayments(db, config, ref, checkout, payments, callb
     };
     const confirmed = {...current, ...update};
     if (captured && confirmed.bill) {
-      await recordBill(transaction, db, confirmed);
+      const progress = await recordBill(transaction, db, confirmed);
+      if (progress) confirmed.rewardProgress = update.rewardProgress = progress;
     } else if (captured && !testMode) {
       transaction.set(checkoutReceiptRef(db, ref.id), transactionRecord(confirmed));
     }
@@ -414,7 +416,9 @@ function providerTime(payment, fallback) {
 async function recordBill(transaction, db, checkout) {
   const summary = await readBillSummary(transaction, db, checkout);
   if (summary) transaction.update(summary.member, summary.totals);
-  transaction.set(checkoutReceiptRef(db, checkout.id), transactionRecord(checkout));
+  const progress = summary?.progress ?? null;
+  transaction.set(checkoutReceiptRef(db, checkout.id), transactionRecord({...checkout, rewardProgress: progress}));
+  return progress;
 }
 
 async function prepare(request, measure) {
@@ -670,7 +674,7 @@ async function applyRefund(db, config, ref, checkout, paymentId) {
     const now = Timestamp.now();
     const update = {refundedAmountPaise, refunds, refundedAt: refunds.at(-1).createdAt, updatedAt: now};
     if (current.bill) {
-      await recordBill(transaction, db, {...current, ...update});
+      update.rewardProgress = await recordBill(transaction, db, {...current, ...update});
     } else {
       if (current.membershipId) {
         const member = db.collection(collections.customerMemberships).doc(current.membershipId);

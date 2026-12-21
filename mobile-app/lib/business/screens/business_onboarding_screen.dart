@@ -243,10 +243,7 @@ class _BusinessOnboardingScreenState extends State<BusinessOnboardingScreen> {
     _registeredAddress = TextEditingController(
       text: _field(business, 'registeredAddress'),
     );
-    final category = _field(business, 'category');
-    _category = businessCategories.any((item) => item.name == category)
-        ? category
-        : null;
+    _category = canonicalBusinessCategoryName(_field(business, 'category'));
     _savedRegistration = _registrationValues();
     unawaited(_loadDraft());
   }
@@ -293,9 +290,7 @@ class _BusinessOnboardingScreenState extends State<BusinessOnboardingScreen> {
           if (values[entry.key] case final value?) entry.value.text = value;
         }
         if (values['category'] case final category?) {
-          _category = businessCategories.any((item) => item.name == category)
-              ? category
-              : null;
+          _category = canonicalBusinessCategoryName(category);
         }
         if (const [
           'Owner',

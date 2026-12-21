@@ -6,6 +6,7 @@ const {getFirestore} = require("./firestore_database");
 const {getStorage} = require("firebase-admin/storage");
 const {HttpsError, onCall} = require("firebase-functions/v2/https");
 const {traceRegistration} = require("./workflow_diagnostics");
+const {parseBusinessCategory} = require("./business_categories");
 const {businessReviewStatus, parseBusinessLogo, savedOwnerKycDetails} = require("./business_onboarding");
 const {
   isKycUploadKind,
@@ -40,7 +41,8 @@ function parseSection(data, limits) {
     if (!Object.hasOwn(limits, field) || typeof value !== "string" || value.length > limits[field]) {
       throw new HttpsError("invalid-argument", `Check ${field} and try again.`);
     }
-    return [field, value];
+    return [field, limits === registrationLimits && field === "category" ?
+      parseBusinessCategory(value) : value];
   }));
 }
 
